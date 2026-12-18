@@ -11,10 +11,10 @@ const ROOT = path.join(__dirname, '..');
 const servers = [];
 test.after(() => servers.forEach(s => s.proc.kill('SIGKILL')));
 
-async function start(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aeroscore-test-'))) {
+async function start(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aeroscore-test-')), env = { UPDATE_CHECK: 'false' }) {
   const port = 20000 + Math.floor(Math.random() * 40000);
   const proc = spawn(process.execPath, ['server.js'], {
-    cwd: ROOT, env: { ...process.env, PORT: port, HOST: '127.0.0.1', DATA_DIR: dir, NODE_ENV: 'test', RCLONE_REMOTE: '' },
+    cwd: ROOT, env: { ...process.env, PORT: port, HOST: '127.0.0.1', DATA_DIR: dir, NODE_ENV: 'test', RCLONE_REMOTE: '', ...env },
   });
   const s = { proc, dir, out: '' };
   servers.push(s);
@@ -37,8 +37,8 @@ async function start(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aeroscore-test
   return s;
 }
 
-async function ready() {
-  const s = await start();
+async function ready(env) {
+  const s = await start(undefined, env);
   const r = await s.call('POST', '/api/setup/init', { body: { username: 'chef', password: 'geheim123' }, headers: { 'x-setup-code': s.code() } });
   assert.equal(r.status, 200);
   s.admin = await s.login('chef', 'geheim123');
@@ -333,4 +333,20 @@ test('Helferzugang: werten ja, alles andere nein, jederzeit beendbar', async () 
   assert.equal((await s.call('POST', c.url + '/entries', { ...h, body })).status, 401);
   assert.equal((await s.call('GET', '/api/auth/me', h)).data.loggedIn, false);
   assert.equal((await join(key)).status, 401);
+});
+
+test('Update-Hinweis: nur für den Administrator, fragt selten nach, hält ohne Internet still', async () => {
+  let hits = 0, target = '/releases/tag/v99.0.0';
+  const github = require('http').createServer((req, res) => { hits++; res.writeHead(302, { Location: target }).end(); });
+  await new Promise(r => github.listen(0, '127.0.0.1', r));
+  const s = await ready({ UPDATE_URL: `http://127.0.0.1:${github.address().port}/latest` });
+  assert.equal((await s.call('GET', '/api/update', { token: s.anna })).status, 403);
+  assert.equal(hits, 0);
+  for (let i = 0; i < 3; i++) assert.deepEqual((await s.call('GET', '/api/update', { token: s.admin })).data, { version: require('../package.json').version, latest: '99.0.0', available: true });
+  assert.equal(hits, 1);
+  github.close();
+  const offline = await ready({ UPDATE_URL: 'http://127.0.0.1:1/latest' });
+  assert.equal((await offline.call('GET', '/api/update', { token: offline.admin })).data.available, false);
+  const { isNewer } = require('../lib/update.js');
+  assert.deepEqual([['2.10.0', '2.9.9'], ['3.0.0', '2.9.9'], ['2.4.0', '2.4.0'], ['2.3.9', '2.4.0']].map(([a, b]) => isNewer(a, b)), [true, true, false, false]);
 });

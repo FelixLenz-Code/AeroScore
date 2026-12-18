@@ -36,6 +36,21 @@ actions.newsActive = (i, el) => { admin.news[i].active = el.checked; admin.dirty
 actions.addNews = () => { admin.news.push({ text: '', type: 'info', active: true }); admin.dirty = true; renderNews(); $('cfg-news').querySelector('div:last-child textarea')?.focus(); };
 actions.removeNews = i => { admin.news.splice(i, 1); admin.dirty = true; renderNews(); };
 
+// ── Update-Hinweis ──
+const UPDATE_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/FelixLenz-Code/AeroScore/main/install.sh | sudo bash';
+async function checkUpdate() {
+  const u = await get('/update').catch(() => null);
+  if (!u?.available || localStorage.getItem('skipUpdate') === u.latest) return;
+  admin.update = u.latest;
+  $('update').innerHTML = `<div class="note accent"><strong>AeroScore ${esc(u.latest)} ist verfügbar</strong> (installiert ist ${esc(u.version)}). Auf dem Server ausführen, am besten nicht während eines Wettbewerbs:
+    <code>${UPDATE_COMMAND}</code><div class="row"><button class="btn sm" data-click="copyUpdate">Befehl kopieren</button><a class="btn sm" href="https://github.com/FelixLenz-Code/AeroScore/releases" target="_blank" rel="noopener">Was ist neu?</a><button class="btn sm quiet" data-click="skipUpdate">Diese Version ausblenden</button></div></div>`;
+  $('update').hidden = false;
+}
+actions.copyUpdate = async () => {
+  try { await navigator.clipboard.writeText(UPDATE_COMMAND); toast('Befehl kopiert'); } catch { await ask({ title: 'Befehl zum Kopieren', text: UPDATE_COMMAND }); }
+};
+actions.skipUpdate = () => { localStorage.setItem('skipUpdate', admin.update); $('update').hidden = true; };
+
 // ── Bilder und Musik ──
 function renderImages() {
   for (const [kind, has] of [['logo', app.config.hasLogo], ['icon', app.config.hasIcon]]) {

@@ -147,6 +147,7 @@ async function start() {
   watchRestore();
   renderOffline();
   await go(page || homePage(), false);
+  if (app.user?.role === 'admin') checkUpdate();
   if (app.user?.role === 'user' && !app.contests.length && navigator.onLine) go('contests', false);
 }
 // ── Helfer ──

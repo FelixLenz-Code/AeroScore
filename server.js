@@ -11,6 +11,7 @@ const backup = require('./lib/backup');
 const V = require('./lib/validate');
 const S = require('./public/js/scoring.js');
 const history = require('./lib/history');
+const update = require('./lib/update');
 const { shortNames, newPassword } = require('./public/js/privacy.js');
 const { version } = require('./package.json');
 
@@ -355,6 +356,8 @@ app.delete('/api/sounds/:name', requireAdmin, wrap((req, res) => {
   if (c.fanfareStyle === 'custom:' + req.params.name) { store.writeConfig({ ...c, fanfareStyle: 'victory-chime' }); broadcast('config'); }
   res.json({ ok: true });
 }));
+
+app.get('/api/update', requireAdmin, wrap(async (req, res) => res.json(await update.status())));
 
 // ── Backup ────────────────────────────────────────────────────
 app.get('/api/backup/status', requireAdmin, (req, res) => res.json(backup.status()));

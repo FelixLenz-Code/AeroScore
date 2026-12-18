@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/FelixLenz-Code/AeroScore/main/insta
 
 Voraussetzung ist ein Linux-Rechner mit systemd, zum Beispiel Debian, Ubuntu, Raspberry Pi OS oder Fedora (x86-64 oder ARM). Am Ende zeigt der Installer die Adresse und einen Einrichtungscode. Damit legst du im Browser das Administratorkonto an oder spielst ein Backup ein.
 
-Geladen wird immer die neueste [veröffentlichte Version](https://github.com/FelixLenz-Code/AeroScore/releases), die alle automatischen Tests bestanden hat. Bei einem Update werden die Daten vorher gesichert und die neue Fassung erst mit einer Kopie davon getestet. Antwortet sie nicht, läuft die alte weiter. Während des Umschaltens ist AeroScore einige Sekunden nicht erreichbar.
+Geladen wird immer die neueste [veröffentlichte Version](https://github.com/FelixLenz-Code/AeroScore/releases), die alle automatischen Tests bestanden hat. Gibt es eine neue Version, sieht der Administrator nach dem Anmelden einen Hinweis. Bei einem Update werden die Daten vorher gesichert und die neue Fassung erst mit einer Kopie davon getestet. Antwortet sie nicht, läuft die alte weiter. Während des Umschaltens ist AeroScore einige Sekunden nicht erreichbar.
 
 Anderer Port bei der Erstinstallation:
 
@@ -135,6 +135,7 @@ In `/etc/aeroscore.env`, danach `sudo systemctl restart aeroscore`:
 | `HOST` | Adresse, auf der der Server lauscht | `0.0.0.0` |
 | `TRUST_PROXY` | IP-Adressen oder Netze vertrauter Proxys, durch Komma getrennt | `loopback` |
 | `FORCE_HTTPS` | HSTS auch ohne `X-Forwarded-Proto` senden | `false` |
+| `UPDATE_CHECK` | `false` schaltet den Hinweis auf neue Versionen ab. AeroScore fragt dafür bei GitHub nach, sobald ein Administrator angemeldet ist | `true` |
 | `RCLONE_REMOTE` | Name des rclone-Speichers für Cloud-Backups | aus |
 | `RCLONE_PATH` | Ordner im Cloud-Speicher | `aeroscore/` |
 | `BACKUP_KEEP` | Anzahl der Cloud-Backups | `14` |

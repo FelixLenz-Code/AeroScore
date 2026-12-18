@@ -61,6 +61,9 @@ small, .small { font-size: 14px; line-height: 20px; }
 .offline { background: var(--text); color: var(--bg); padding: 8px 24px; font-size: 14px; display: flex; gap: 8px 16px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .offline button { background: none; border: 1px solid currentColor; color: inherit; border-radius: 6px; padding: 4px 12px; font: 500 14px var(--font); cursor: pointer; }
 
+.update { max-width: 808px; margin: 24px auto 0; padding: 0 24px; }
+.update code { display: block; margin: 8px 0 12px; padding: 8px 12px; overflow-x: auto; white-space: nowrap; background: var(--surface); }
+
 /* ── Seiten ── */
 .page { max-width: 1120px; margin: 0 auto; padding: 24px 24px 64px; }
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 20px; }

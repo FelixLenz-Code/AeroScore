@@ -13,9 +13,10 @@ const ROOT = path.join(__dirname, '..', '..'), PORT = 20000 + Math.floor(Math.ra
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'aeroscore-browser-')), SHOTS = path.join(__dirname, 'bilder');
 const problems = [];
 let server, browser;
+const github = require('http').createServer((req, res) => res.writeHead(302, { Location: '/releases/tag/v99.0.0' }).end());
 
 function startServer() {
-  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DIR, HOST: '127.0.0.1' } });
+  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DIR, HOST: '127.0.0.1', UPDATE_URL: `http://127.0.0.1:${github.address().port}/latest` } });
   server.stderr.on('data', d => problems.push('Server: ' + d));
   return new Promise(resolve => server.stdout.on('data', d => /Daten:/.test(d) && setTimeout(resolve, 50)));
 }
@@ -53,10 +54,11 @@ async function device(options = {}) {
 
 test.before(async () => {
   if (process.env.SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+  await new Promise(r => github.listen(0, '127.0.0.1', r));
   await startServer();
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 });
-test.after(async () => { await browser?.close(); server?.kill(); fs.rmSync(DIR, { recursive: true, force: true }); });
+test.after(async () => { await browser?.close(); server?.kill(); github.close(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
 test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
   const a = await device(), p = a.page;
@@ -72,6 +74,10 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await a.click('create');
     await p.waitForURL('**/welcome');
     await a.login('admin', 'geheim123');
+    await p.waitForSelector('#update :text("AeroScore 99.0.0 ist verfügbar")');
+    await a.shot('update');
+    await a.click('skipUpdate');
+    await p.waitForSelector('#update', { state: 'hidden' });
     await p.fill('#u-name', 'anna');
     await p.fill('#u-pass', 'passwort1');
     await a.click('addUser');
