@@ -90,25 +90,112 @@ actions.printPoster = id => {
 };
 
 // ── Wertungsbögen ──
-// Leere Tabellen zum Ausfüllen von Hand, eine Seite oder mehr je Disziplin.
+// Alles, um einen Wettbewerb ohne Strom zu Ende zu bringen: Bögen zum Eintragen, Punktetabellen, Rechenblätter.
+const box = n => '<td class="box"></td>'.repeat(n);
+const heads = (list, cls = 'c') => list.map(t => `<th class="${cls}">${t}</th>`).join('');
+const pilotCells = p => `<td class="l">${nr(p.number)}</td><td class="l name">${esc(p.name)}${p.youth ? ' <small class="tagj">Jugend</small>' : ''}${p.lost ? ' <small class="tagj">ausgeschieden</small>' : ''}</td>`;
+const sheet = (title, how, body) => `<div class="sheet">${printHead(title)}<div class="how">${how}</div>${body}</div>`;
+const legend = (title, rows) => `<table class="legend"><thead><tr><th class="l">${title}</th><th>Punkte</th></tr></thead><tbody>${rows.map(([k, v]) => `<tr><td class="l">${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
+
+const SHEET_FIELDS = { precision: ['Zeit', 'Abstand', 'Punkte'], limbo: ['Höhe', 'Punkte'], ballon: ['Versuch', 'Punkte'], gluecksrad: ['Faktor'], ff: ['Loopings richtig', 'Ballon', 'Zeit', 'Rad'] };
+const BALLOON_CODE = { hit1: 'T1', hit2: 'T2', hit3: 'T3', miss: '0', landed1: 'L1', landed2: 'L2' };
+
+function disciplineSheet(s, d, pilots) {
+  const how = {
+    precision: `Zeit in Minuten und Sekunden, Abstand in Zentimetern. Optimum Motor ${clock(s.limitMotor)}, Segler ${clock(s.limitSail)}. Außenlandung oder Absturz: 0 Punkte eintragen.`,
+    limbo: 'Niedrigste geschaffte Höhe in Zentimetern. Keine geschafft: 0.', ballon: `Getroffen beim wievielten Versuch (1 bis ${s.ballonAttempts}). Kein Treffer: 0.`,
+    gluecksrad: 'Erst drehen, wenn der Pilot alle anderen Disziplinen geflogen hat.',
+    ff: 'Loopings: wie viele der vier richtig waren. Ballon: T1, T2, T3 = Treffer im 1., 2., 3. Anflug, 0 = kein Treffer, L1, L2 = gelandet nach dem 1., 2. Anflug. Das Rad drehen alle erst, wenn jeder geflogen ist.',
+  }[d];
+  const n = Scoring.rounds(s, d), f = SHEET_FIELDS[d], type = d === 'precision', rounds = Array.from({ length: n }, (_, i) => i + 1);
+  return sheet(DISC[d], how, `<table><thead>
+    ${n > 1 ? `<tr><th colspan="${type ? 3 : 2}"></th>${rounds.map(r => `<th colspan="${f.length}" class="c">${r}. Durchgang</th>`).join('')}</tr>` : ''}
+    <tr><th class="l nrc">Nr.</th><th class="l">Pilot</th>${type ? '<th class="l">Typ</th>' : ''}${rounds.map(() => heads(f)).join('')}</tr></thead><tbody>
+    ${pilots.map(p => `<tr>${pilotCells(p)}${type ? `<td class="l">${p.planeType === 'motor' ? 'Motor' : 'Segler'}</td>` : ''}${box(n * f.length)}</tr>`).join('')}
+    </tbody></table><p class="sign">Punktrichter</p>`);
+}
+
+// Aufeinanderfolgende Messwerte mit gleicher Punktzahl zu einer Zeile zusammenfassen.
+function ranges(max, step, fn) {
+  const out = [];
+  for (let v = 0; v <= max; v += step) {
+    const p = fn(v), last = out[out.length - 1];
+    if (last && last.p === p) last.to = v; else out.push({ from: v, to: v, p });
+  }
+  return out;
+}
+function pointTables(s, pilots) {
+  const discs = Scoring.discs(s), parts = [], span = (r, unit) => (r.from === r.to ? r.from : `${r.from} bis ${r.to}`) + unit;
+  if (discs.includes('precision')) {
+    const types = PLANE.filter(([t]) => pilots.some(p => p.planeType === t));
+    for (const [type, label] of types) {
+      const limit = type === 'motor' ? s.limitMotor : s.limitSail, list = ranges(limit, 1, d => Scoring.timePoints(s, limit + d, type));
+      parts.push(legend(`${label}: Sekunden neben ${clock(limit)}`, [...list.map(r => [span(r, ' s'), r.p]), ['mehr', 0]].filter((r, i, l) => !(r[0] === 'mehr' && l[i - 1][1] === 0))));
+    }
+    const list = ranges(s.maxDist, 1, cm => Scoring.distPoints(s, cm));
+    parts.push(legend('Abstand', [...list.map(r => [span(r, ' cm'), r.p]), ...(list.at(-1).p ? [['mehr', 0]] : [])]));
+  }
+  if (discs.includes('limbo')) parts.push(legend('Limbo, niedrigste Höhe', [...[...s.limboLevels].sort((a, b) => b.height - a.height).map(l => [`${l.height} cm`, Scoring.limboPoints(s, l.height)]), ['keine', 0]]));
+  if (discs.includes('ballon')) parts.push(legend('Ballonstechen', [...Array.from({ length: s.ballonAttempts }, (_, i) => [`${i + 1}. Versuch`, Scoring.ballonPoints(s, i + 1)]), ['kein Treffer', 0]]));
+  if (!parts.length) return '';
+  return sheet('Punktetabellen', discs.includes('precision') ? 'Präzision: Zeitpunkte und Abstandspunkte eines Durchgangs zusammenzählen. Zu früh und zu spät zählen gleich.' : '', `<div class="tables">${parts.join('')}</div>`);
+}
+
+function sumSheet(s, pilots) {
+  const discs = Scoring.discs(s).filter(d => d !== 'gluecksrad'), wheel = Scoring.discs(s).includes('gluecksrad'), youth = pilots.some(p => p.youth);
+  const drops = discs.filter(d => Scoring.dropActive(s, d)), several = discs.length > 1 || wheel;
+  const steps = [
+    'Punkte aus den Wertungsbögen übertragen.',
+    ...(drops.length ? [`Bei ${drops.map(d => DISC[d]).join(' und ')} den schlechtesten Durchgang durchstreichen, aber nur bei Piloten, die alle Durchgänge geflogen haben.`] : []),
+    'Durchgänge je Disziplin zur Summe addieren.',
+    ...(wheel ? ['Summen aller Disziplinen addieren, dann mit dem Glücksrad-Faktor malnehmen und auf ganze Punkte runden (ab ,5 aufwärts).'] : several ? ['Summen aller Disziplinen addieren.'] : []),
+    'Bei gleicher Punktzahl gilt derselbe Rang, der nächste wird übersprungen (1, 1, 3).',
+  ];
+  const group = d => { const n = Scoring.rounds(s, d); return { d, cols: n > 1 ? [...Array.from({ length: n }, (_, i) => `${i + 1}.`), 'Summe'] : ['Punkte'] }; };
+  const groups = discs.map(group), tail = [...(wheel ? ['Zusammen', '× Faktor', '= Gesamt'] : several ? ['Gesamt'] : []), 'Rang', ...(youth ? ['Rang Jugend'] : [])];
+  return sheet('Zusammenrechnen', `<ol>${steps.map(t => `<li>${t}</li>`).join('')}</ol>`, `<table class="calc"><thead>
+    <tr><th colspan="2"></th>${groups.map(g => `<th colspan="${g.cols.length}" class="c">${DISC_SHORT[g.d]}</th>`).join('')}<th colspan="${tail.length}"></th></tr>
+    <tr><th class="l nrc">Nr.</th><th class="l">Pilot</th>${groups.map(g => heads(g.cols)).join('')}${heads(tail)}</tr></thead><tbody>
+    ${pilots.map(p => `<tr>${pilotCells(p)}${groups.map(g => box(g.cols.length - 1) + '<td class="box strong"></td>').join('')}${box(tail.length)}</tr>`).join('')}</tbody></table>`);
+}
+
+// Freundschaftsfliegen: 400 Punkte Vorgabe, jede Flugsekunde kostet, das Rad wird addiert und nicht multipliziert.
+function ffSumSheet(pilots) {
+  const youth = pilots.some(p => p.youth), ex = { ffLoopings: 3, ffBalloonResult: 'hit2', ffTimeSecs: 95, ffWheelResult: 7 };
+  const total = Scoring.ffFlightScore(ex.ffLoopings, ex.ffBalloonResult, ex.ffTimeSecs) + ex.ffWheelResult * 10;
+  const how = `<ol><li>Loopings und Ballon mit den Tabellen unten in Punkte umrechnen, Vorzeichen beachten.</li><li>Flugzeit in Sekunden umrechnen (Minuten × 60 + Sekunden) und abziehen.</li>
+    <li>Flug = 400 + Loopings + Ballon − Sekunden. Das Ergebnis kann auch unter 0 liegen.</li><li>Den gedrehten Wert mit 10 malnehmen und dazuzählen. Er multipliziert nicht das Ergebnis.</li><li>Bei gleicher Punktzahl gilt derselbe Rang, der nächste wird übersprungen (1, 1, 3).</li></ol>
+    <p><b>Beispiel:</b> 3 Loopings richtig, Treffer im 2. Anflug, 1:35 Minuten, Rad 7: 400 ${signed(Scoring.ffLoopPoints(3)).replace('+', '+ ')} + ${Scoring.FF_BALLOON.hit2} − 95 + 70 = <b>${total}</b></p>`;
+  return sheet('Zusammenrechnen', how, `<div class="tables two">${legend('Loopings richtig', [4, 3, 2, 1, 0].map(n => [n, signed(Scoring.ffLoopPoints(n))]))}
+    ${legend('Ballon', Object.entries(FF_BALLOON_TEXT).map(([k, t]) => [`${BALLOON_CODE[k]}, ${t}`, signed(Scoring.FF_BALLOON[k])]))}</div>
+    <table class="calc"><thead><tr><th class="l nrc">Nr.</th><th class="l">Pilot</th>${heads(['Vorgabe', 'Loopings ±', 'Ballon ±', 'Sekunden −', '= Flug', 'Rad × 10 +', '= Gesamt', 'Rang', ...(youth ? ['Rang Jugend'] : [])])}</tr></thead><tbody>
+    ${pilots.map(p => `<tr>${pilotCells(p)}<td class="box given">400</td>${box(3)}<td class="box strong"></td>${box(1)}<td class="box strong"></td>${box(youth ? 2 : 1)}</tr>`).join('')}</tbody></table>`);
+}
+
+function clubSheet(s, pilots) {
+  const ff = Scoring.discs(s).includes('ff'), names = [...new Set([...s.clubs, ...pilots.map(p => p.club)].filter(Boolean))];
+  if (!names.length) return '';
+  const min = s.ffMinTeamSize, pen = s.ffMissingPilotPenalty, avg = s.clubAverage;
+  const how = `<ol><li>Gesamtpunkte der Piloten vom Blatt „Zusammenrechnen“ übertragen und addieren. Ausgeschiedene zählen nicht mit: Punkte weglassen und bei der Anzahl nicht mitzählen.</li>
+    ${avg ? '<li>Mittelwert = Summe geteilt durch Anzahl der Piloten, auf eine Stelle nach dem Komma.</li>' : '<li>Die Summe ist das Vereinsergebnis.</li>'}
+    ${ff ? `<li>Hat ein Verein weniger als ${plural(min, 'Pilot', 'Piloten')}, für jeden fehlenden ${pen} Punkte vom Mittelwert abziehen.</li>` : ''}<li>Piloten ohne Verein kommen in der Vereinswertung nicht vor.</li></ol>`;
+  const cols = ['Summe', ...(avg ? ['÷ Anzahl', '= Mittelwert'] : []), ...(ff ? [`Fehlende × ${pen} −`, '= Ergebnis'] : []), 'Rang'];
+  return sheet('Vereinswertung', how, names.map(name => {
+    const list = pilots.filter(p => p.club === name && !p.lost);
+    return `<section class="clubcalc"><h2>${esc(name)}</h2><div class="clubrow"><table><thead><tr><th class="l nrc">Nr.</th><th class="l">Pilot</th><th class="c">Gesamt</th></tr></thead><tbody>
+      ${list.map(p => `<tr>${pilotCells(p)}${box(1)}</tr>`).join('') || `<tr><td class="l" colspan="2">Keine Piloten</td>${box(1)}</tr>`}</tbody></table>
+      <table class="calc"><thead><tr>${heads(cols)}</tr></thead><tbody><tr>${box(cols.length)}</tr></tbody></table></div></section>`;
+  }).join(''));
+}
+
 actions.printSheets = () => {
-  const c = app.contest, s = c.settings, pilots = byNumber(c.participants.filter(p => !p.lost)), planes = hasPlanes();
-  const FIELDS = { precision: ['Zeit', 'Abstand'], limbo: ['Höhe'], ballon: ['Versuch'], gluecksrad: ['Faktor'], ff: ['Loopings (0–4)', 'Ballon', 'Zeit', 'Rad'] };
-  const HINT = {
-    precision: `Zeit in Minuten und Sekunden, Abstand in Zentimetern. Optimum Motor ${clock(s.limitMotor)}, Segler ${clock(s.limitSail)}. Außenlandung: oW eintragen.`,
-    limbo: `Niedrigste geschaffte Höhe in Zentimetern: ${s.limboLevels.map(l => l.height).join(', ')}. Keine geschafft: 0.`,
-    ballon: `Getroffen beim wievielten Versuch (1 bis ${s.ballonAttempts}). Kein Treffer: 0.`, gluecksrad: 'Gedrehter Multiplikator.',
-    ff: 'Ballon: T1, T2, T3 für Treffer im 1., 2., 3. Anflug, 0 für keinen Treffer, L1, L2 für Landung nach dem 1., 2. Anflug.',
-  };
-  return printDoc(`Wertungsbögen ${c.name}`, () => Scoring.discs(s).map(d => {
-    const n = Scoring.rounds(s, d), f = FIELDS[d], rounds = Array.from({ length: n }, (_, i) => i + 1);
-    return `<div class="sheet">${printHead(DISC[d])}<p class="how">${esc(HINT[d])}</p><table><thead>
-      ${n > 1 ? `<tr><th colspan="${planes && d === 'precision' ? 3 : 2}"></th>${rounds.map(r => `<th colspan="${f.length}" class="c">${r}. Durchgang</th>`).join('')}</tr>` : ''}
-      <tr><th class="l nrc">Nr.</th><th class="l">Pilot</th>${planes && d === 'precision' ? '<th class="l">Typ</th>' : ''}${rounds.map(() => f.map(x => `<th class="c">${x}</th>`).join('')).join('')}</tr></thead><tbody>
-      ${pilots.map(p => `<tr><td class="l">${nr(p.number)}</td><td class="l name">${esc(p.name)}</td>${planes && d === 'precision' ? `<td class="l">${p.planeType === 'motor' ? 'Motor' : 'Segler'}</td>` : ''}${rounds.map(() => f.map(() => '<td class="box"></td>').join('')).join('')}</tr>`).join('')}
-      </tbody></table><p class="sign">Punktrichter</p></div>`;
-  }).join(''), `@page { size: A4 landscape; margin: 12mm; } .sheet { break-after: page; } .sheet:last-child { break-after: auto; } .how { margin: -3mm 0 4mm; } .c { text-align: center; } .nrc { width: 14mm; }
-    td { height: 9mm; } td.box, th.c { border: .75pt solid #59636d; } td.box { min-width: 16mm; } .name { max-width: 70mm; overflow-wrap: anywhere; } .sign { margin-top: 14mm; width: 70mm; border-top: .75pt solid #14181c; padding-top: 1mm; font-size: 9pt; }`);
+  const c = app.contest, s = c.settings, all = byNumber(c.participants), flying = all.filter(p => !p.lost), discs = Scoring.discs(s), ff = discs.includes('ff');
+  return printDoc(`Wertungsbögen ${c.name}`, () => [...discs.map(d => disciplineSheet(s, d, flying)), ff ? '' : pointTables(s, flying), ff ? ffSumSheet(all) : sumSheet(s, all), s.clubsEnabled ? clubSheet(s, all) : ''].join(''), `
+    @page { size: A4 landscape; margin: 12mm; } .sheet { break-after: page; } .sheet:last-child { break-after: auto; } .meta { margin-bottom: 3mm; } .how { margin-bottom: 4mm; } ol { padding-left: 5mm; } .how p { margin-top: 1.5mm; }
+    .c { text-align: center; } .nrc { width: 14mm; } td { height: 9mm; } td.box, th.c { border: .75pt solid #59636d; } td.box { min-width: 11mm; } td.strong { border-width: 1.5pt; border-color: #14181c; } .given { text-align: center; color: #47505a; }
+    .name { max-width: 60mm; overflow-wrap: anywhere; } .tagj { display: inline; } th { vertical-align: bottom; } .sign { margin-top: 14mm; width: 70mm; border-top: .75pt solid #14181c; padding-top: 1mm; font-size: 9pt; }
+    .tables { columns: 5; column-gap: 8mm; } .tables.two { columns: auto; display: flex; gap: 12mm; margin-bottom: 5mm; } .legend { margin-bottom: 5mm; } .tables.two .legend { width: auto; min-width: 60mm; } .legend td { height: auto; padding: .4mm 2mm; font-size: 9pt; } .legend th { padding: 1mm 2mm; } .legend thead { break-after: avoid; }
+    .clubcalc { break-inside: avoid; } .clubcalc h2 { margin: 5mm 0 1mm; } .clubrow { display: flex; gap: 8mm; align-items: flex-end; } .clubrow > table:first-child { flex: 1; } .clubrow > .calc { flex: 1.3; } .clubrow .calc td { height: 12mm; }`);
 };
 
 // ── Aufkleber ──
@@ -191,19 +278,26 @@ function labelPages(preview) {
   }).join('')).map(html => `<div class="page">${html}</div>`);
   return { pages, count: list.length - skip, layout: l, copies };
 }
-actions.labelPreview = () => {
+let labelPage = 0;
+actions.labelFlip = step => { labelPage += Number(step); actions.labelPreview('flip'); };
+actions.labelPreview = how => {
+  if (how !== 'flip') labelPage = 0;
   $('lb-own').hidden = $('lb-format').value !== 'custom';
   const box = $('lb-preview'), root = box.shadowRoot || box.attachShadow({ mode: 'open' });
   try {
     const { pages, count } = labelPages(true), scale = box.clientWidth / (210 * 96 / 25.4);
-    root.innerHTML = `<style>${LABEL_CSS} .page { position: absolute; transform: scale(${scale.toFixed(4)}); transform-origin: 0 0; }</style>${pages[0]}`;
+    root.innerHTML = `<style>${LABEL_CSS} .page { position: absolute; transform: scale(${scale.toFixed(4)}); transform-origin: 0 0; }</style>${pages[labelPage]}`;
     box.style.height = `${box.clientWidth * 297 / 210}px`;
-    $('lb-info').textContent = `${plural(count, 'Aufkleber', 'Aufkleber')} auf ${plural(pages.length, 'Bogen', 'Bögen')}${pages.length > 1 ? ', hier der erste' : ''}`;
+    $('lb-info').textContent = `${plural(count, 'Aufkleber', 'Aufkleber')} auf ${plural(pages.length, 'Bogen', 'Bögen')}${pages.length > 1 ? `, zu sehen ist Bogen ${labelPage + 1}` : ''}`;
+    $('lb-flip').hidden = pages.length < 2;
+    $('lb-prev').disabled = labelPage === 0;
+    $('lb-next').disabled = labelPage === pages.length - 1;
     $('lb-print').disabled = false;
   } catch (e) {
     root.innerHTML = '';
     box.style.height = '120px';
     $('lb-info').textContent = e.message;
+    $('lb-flip').hidden = true;
     $('lb-print').disabled = true;
   }
 };

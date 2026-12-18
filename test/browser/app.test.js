@@ -352,19 +352,23 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
       await w.waitForFunction(() => document.body?.children.length);
       await w.waitForTimeout(400);
       if (process.env.SHOTS) { await w.setViewportSize(name === 'bogen' ? { width: 1123, height: 794 } : { width: 794, height: 1123 }); await w.screenshot({ path: `${SHOTS}/${name}.png` }); }
-      if (name === 'aufkleber-druck' && process.env.SHOTS) await w.pdf({ path: `${SHOTS}/aufkleber.pdf`, preferCSSPageSize: true });
+      if (process.env.SHOTS) await w.pdf({ path: `${SHOTS}/${name}.pdf`, preferCSSPageSize: true });
       const out = await w.evaluate(() => ({ text: document.body.textContent, pages: document.querySelectorAll('.page').length, labels: document.querySelectorAll('.lab').length, mm: document.querySelector('.lab')?.getBoundingClientRect().width * 25.4 / 96,
         over: [...document.querySelectorAll('.txt > div')].filter(d => d.scrollWidth > d.parentElement.clientWidth + 1).length }));
       await w.close();
       return out;
     };
     await a.click('printMenu');
-    assert.match((await open('bogen', () => p.click('[data-action=printSheets]'))).text, /2\. Durchgang[\s\S]*Punktrichter/);
+    const sheets = (await open('bogen', () => p.click('[data-action=printSheets]'))).text;
+    assert.match(sheets, /2\. Durchgang[\s\S]*Punktrichter[\s\S]*Punktetabellen[\s\S]*Zusammenrechnen[\s\S]*× Faktor[\s\S]*Vereinswertung/);
     await a.click('printMenu');
     await p.click('[data-action=labels]');
     assert.equal(await p.inputValue('#lb-format'), '70x36');
     await p.fill('#lb-copies', '10');
     assert.match(await p.textContent('#lb-info'), /30 Aufkleber auf 2 Bögen/);
+    await a.click('labelFlip', 1);
+    assert.equal(await p.evaluate(() => document.getElementById('lb-preview').shadowRoot.querySelectorAll('.in').length), 6, 'zweiter Bogen');
+    await a.click('labelFlip', -1);
     const fits = await p.evaluate(() => { const b = document.getElementById('lb-preview').getBoundingClientRect(), s = document.getElementById('lb-preview').shadowRoot.querySelector('.page').getBoundingClientRect(); return Math.abs(s.width - b.width) < 4 && b.width < 500; });
     assert.ok(fits, 'ganzer Bogen in der Vorschau sichtbar');
     await a.shot('aufkleber');
@@ -382,10 +386,29 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await p.locator('#dlg-labels [data-click=closeDialog]').click();
   });
 
+  await t.test('Rechenblatt Freundschaftsfliegen', async () => {
+    const back = cid;
+    await p.evaluate(async () => {
+      const c = await request('POST', '/contests', { name: 'Freunde', settings: { disciplines: ['ff'], clubsEnabled: true, clubAverage: true, clubs: ['MFC Adler', 'FMC Talwind'], ffMinTeamSize: 3, ffMissingPilotPenalty: 40 } });
+      for (const [i, name] of ['Jana Vogt', 'Tim Berger', 'Karl Hoffmann', 'Mira Seidel'].entries()) await request('POST', `/contests/${c.id}/participants`, { name, number: i + 1, youth: i === 1, club: i % 2 ? 'FMC Talwind' : 'MFC Adler' });
+      await loadContests(); await openContest(c.id); render();
+    });
+    await a.click('printMenu');
+    const [w] = await Promise.all([a.context.waitForEvent('page'), p.click('[data-action=printSheets]')]);
+    await w.waitForFunction(() => document.querySelectorAll('.sheet').length === 3);
+    const text = (await w.textContent('body')).replace(/\s+/g, ' ');
+    assert.match(text, /400 \+ 100 \+ 50 − 95 \+ 70 = 525/);
+    assert.match(text, /weniger als 3 Piloten, für jeden fehlenden 40 Punkte/);
+    assert.doesNotMatch(text, /× Faktor|Punktetabellen/);
+    if (process.env.SHOTS) { await w.waitForTimeout(300); await w.pdf({ path: `${SHOTS}/ff.pdf`, preferCSSPageSize: true }); }
+    await w.close();
+    await p.evaluate(async id => { await openContest(id); render(); }, back);
+  });
+
   await t.test('Helfer werten per QR-Code ohne Konto', async () => {
     await p.evaluate(async id => { await request('PUT', `/contests/${id}`, { status: 'active', settings: { rounds: 3 } }); await refresh(); }, cid);
     await a.go('contests');
-    await a.click('contestMenu');
+    await a.click('contestMenu', cid);
     await p.click('[data-action=helpers]');
     await p.waitForSelector('#dlg-helpers[open]');
     await a.shot('helfer-einladen');

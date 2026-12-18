@@ -119,7 +119,7 @@ function autoScroll(box) {
 }
 
 function showPodium() {
-  const top = app.view === 'clubs' ? clubRows().map(r => ({ rank: r.rank, name: r.name || 'Ohne Verein', total: r.score })) : ranked().map(r => ({ rank: r.rank, name: r.pilot.name, total: r.total }));
+  const top = app.view === 'clubs' ? clubRows().filter(r => r.rank).map(r => ({ rank: r.rank, name: r.name, total: r.score })) : ranked().map(r => ({ rank: r.rank, name: r.pilot.name, total: r.total }));
   const three = top.slice(0, 3);
   if (!three.length) return;
   beamer.podium = true;

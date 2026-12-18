@@ -71,7 +71,7 @@ Mehrere Geräte können gleichzeitig werten. Trägt ein anderes Gerät denselben
 
 **Helfer** brauchen kein Konto: Unter „Mehr“, „Helfer einladen“ erscheint ein QR-Code. Wer ihn scannt und seinen Namen eingibt, kann in diesem einen Wettbewerb werten. Der Zugang lässt sich jederzeit beenden.
 
-Bei den Teilnehmern gibt es neben der Startliste auch leere **Wertungsbögen** für den Fall, dass Strom oder Technik ausfallen, und **Aufkleber** mit Startnummer und Name mit Vorschau für gängige A4-Bögen (Standard 70 × 36 mm) oder eigene Maße.
+Bei den Teilnehmern gibt es neben der Startliste auch **Wertungsbögen** für den Fall, dass Strom oder Technik ausfallen: leere Tabellen je Disziplin, Punktetabellen und Rechenblätter für Gesamt- und Vereinswertung. Außerdem druckt man dort und **Aufkleber** mit Startnummer und Name mit Vorschau für gängige A4-Bögen (Standard 70 × 36 mm) oder eigene Maße.
 
 **Urkunden** für die Plätze 1 bis 3 oder für alle druckt man aus der Rangliste, getrennt nach Gesamt-, Jugend- und Vereinswertung.
 

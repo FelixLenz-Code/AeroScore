@@ -16,8 +16,8 @@ function cell(row, col) {
   return { value: points(r.total), sub: r.rounds > 1 || r.runs > 1 ? `${r.runs} von ${r.rounds}` : entryText(e) };
 }
 const COL_TITLE = { ...DISC_SHORT, gluecksrad: 'Glücksrad', 'ff-wheel': 'Rad' };
-const rankText = r => r.rank + (r.tie ? '=' : '');
-const rowClass = r => (r.rank === 1 ? 'top3 first' : r.rank <= 3 ? 'top3' : '');
+const rankText = r => (r.rank ? r.rank + (r.tie ? '=' : '') : '–');
+const rowClass = r => (!r.rank ? '' : r.rank === 1 ? 'top3 first' : r.rank <= 3 ? 'top3' : '');
 const nameTags = p => (p.youth && app.view !== 'youth' ? '<span class="tag">Jugend</span>' : '') + (p.lost ? '<span class="tag bad">Ausgeschieden</span>' : '');
 
 function boardRow(r, cols) {

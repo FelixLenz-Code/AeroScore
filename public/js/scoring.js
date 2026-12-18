@@ -187,12 +187,14 @@
       c.members.push({ name: p.name, youth: p.youth, total });
     }
     const ff = discs(s).includes('ff');
-    return rank([...clubs.values()].map(c => {
+    const rows = [...clubs.values()].map(c => {
       const missing = ff && c.name ? Math.max(0, (s.ffMinTeamSize ?? 5) - c.members.length) : 0;
       const penalty = missing * (s.ffMissingPilotPenalty ?? 30);
       const raw = s.clubAverage ? c.sum / c.members.length : c.sum;
       return { ...c, penalty, score: raw - penalty, members: c.members.sort((a, b) => b.total - a.total) };
-    }), 'score');
+    });
+    // Piloten ohne Verein bilden keine Mannschaft und nehmen deshalb keinem Verein einen Platz weg.
+    return [...rank(rows.filter(c => c.name), 'score'), ...rows.filter(c => !c.name).map(c => ({ ...c, rank: null, tie: false }))];
   }
 
   // Spannungsmodus: Rangliste im letzten Durchgang verdecken.

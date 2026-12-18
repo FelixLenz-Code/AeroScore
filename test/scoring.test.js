@@ -77,6 +77,11 @@ test('Gleichstand, Vereinswertung und Malus', () => {
   assert.equal(S.clubRanking(s, p, e).length, 1);
 });
 
+test('Piloten ohne Verein nehmen keinem Verein den Platz weg', () => {
+  const s = set(), p = [{ id: 1, name: 'A' }, { id: 2, name: 'B', club: 'X' }];
+  assert.deepEqual(S.clubRanking(s, p, [prec(1, 90), prec(2, 10)]).map(c => [c.name, c.rank]), [['X', 1], ['', null]]);
+});
+
 test('Abschluss und Spannungsmodus ignorieren ausgeschiedene Piloten', () => {
   const s = set({ rounds: 2, tensionMode: true }), p = [{ id: 1 }, { id: 2, lost: true }];
   assert.equal(S.isContestDone(s, p, [prec(1, 1)]), false);
