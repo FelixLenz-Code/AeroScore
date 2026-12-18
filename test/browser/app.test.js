@@ -132,6 +132,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
 
   await t.test('Startnummern per Ziehen ordnen und zurücknehmen', async () => {
     await a.go('participants');
+    await p.waitForTimeout(500); // die letzte Live-Aktualisierung nach dem Anlegen abwarten
     const from = await p.locator('.grip').nth(2).boundingBox(), to = await p.locator('.grip').nth(0).boundingBox();
     await p.mouse.move(from.x + 9, from.y + 9);
     await p.mouse.down();
