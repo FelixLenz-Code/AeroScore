@@ -70,7 +70,17 @@ Die Vollbildansicht zeigt Rangliste, Startreihenfolge und einen QR-Code für Bes
 
 <img src="Screenshots/Handy.png" alt="Rangliste auf dem Handy" width="260"> <img src="Screenshots/Besucher.png" alt="Besucherseite" width="260">
 
-Die Videos zeigen noch die Oberfläche der Version 1: [AeroScore](https://www.youtube.com/watch?v=Wp0oGc_fj10), [Freundschaftsfliegen](https://www.youtube.com/watch?v=AMAwJOGiyzg).
+## Videos
+
+> **Hinweis:** Die Videos zeigen noch die alte Oberfläche der Version 1. Der Ablauf ist weitgehend gleich geblieben, das Aussehen hat sich mit Version 2 geändert.
+
+**AeroScore im Überblick**
+
+[![AeroScore im Überblick, Video auf YouTube ansehen](https://img.youtube.com/vi/Wp0oGc_fj10/maxresdefault.jpg)](https://www.youtube.com/watch?v=Wp0oGc_fj10)
+
+**Freundschaftsfliegen**
+
+[![Freundschaftsfliegen, Video auf YouTube ansehen](https://img.youtube.com/vi/AMAwJOGiyzg/maxresdefault.jpg)](https://www.youtube.com/watch?v=AMAwJOGiyzg)
 
 ## Ohne Verbindung
 
