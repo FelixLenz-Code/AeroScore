@@ -117,6 +117,7 @@
 
   function computeEntry(s, e) {
     const disc = discOf(e);
+    if (disc === 'precision' && e.void) return { ...e, timePoints: 0, distPoints: 0, total: 0 };
     if (disc === 'precision') {
       const tp = timePoints(s, e.secs || 0, e.type), dp = distPoints(s, e.cm || 0);
       return { ...e, timePoints: tp, distPoints: dp, total: tp + dp };

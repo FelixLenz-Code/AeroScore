@@ -1,0 +1,65 @@
+name: Prüfen und veröffentlichen
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
+
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S error install.sh
+      - name: Neu installieren
+        run: |
+          git archive --format=tar.gz --prefix=AeroScore/ -o /tmp/neu.tar.gz HEAD
+          sudo AEROSCORE_ARCHIVE=/tmp/neu.tar.gz bash < install.sh
+          curl -fsS localhost:3000/api/health
+      - name: Aktualisieren, danach ein Update, das scheitern muss
+        run: |
+          mkdir /tmp/alt && tar -xzf /tmp/neu.tar.gz -C /tmp/alt
+          sed -i '1a // andere Fassung' /tmp/alt/AeroScore/server.js
+          tar -czf /tmp/update.tar.gz -C /tmp/alt AeroScore
+          sudo AEROSCORE_ARCHIVE=/tmp/update.tar.gz bash < install.sh
+          grep -q 'andere Fassung' /opt/aeroscore/current/server.js
+          sed -i '1a kaputt {{{' /tmp/alt/AeroScore/server.js
+          tar -czf /tmp/kaputt.tar.gz -C /tmp/alt AeroScore
+          if sudo AEROSCORE_ARCHIVE=/tmp/kaputt.tar.gz bash < install.sh; then echo "Defektes Update wurde angenommen"; exit 1; fi
+          curl -fsS localhost:3000/api/health
+
+  # Steht in package.json eine neue Versionsnummer, wird sie nach bestandenen Tests veröffentlicht.
+  # Der Installer lädt immer die neueste veröffentlichte Version.
+  veroeffentlichen:
+    needs: [tests, installer]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag gibt es schon"; exit 0; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "AeroScore ${tag#v}" --generate-notes

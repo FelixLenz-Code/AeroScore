@@ -9,16 +9,24 @@ function renderContests() {
     return `<div class="contest${c.id === app.contest?.id ? ' is-active' : ''}" data-click="useContest" data-arg="${c.id}">
       <div class="grow"><div class="name">${esc(c.name)}</div><div class="hint">${esc(meta.join(' · '))}</div></div>
       <span class="tag ${STATUS_CLASS[c.status]}">${STATUS_TEXT[c.status]}</span>
-      <div class="acts">${c._offline ? iconBtn('trash-2', 'Verwerfen', 'discardOffline', c.id) : iconBtn('pencil', 'Bearbeiten', 'editContest', c.id)
-        + iconBtn('qr-code', 'QR-Aushang drucken', 'printPoster', c.id) + iconBtn('download', 'Exportieren', 'exportContest', c.id)
-        + iconBtn('copy', 'Duplizieren', 'duplicateContest', c.id) + (c.isOwner ? iconBtn('trash-2', 'Löschen', 'deleteContest', c.id) : '')}</div></div>`;
+      <div class="acts">${c._offline ? iconBtn('trash-2', 'Verwerfen', 'discardOffline', c.id)
+        : `<button class="btn sm" data-click="editContest" data-arg="${c.id}">Bearbeiten</button><button class="btn sm" data-click="contestMenu" data-arg="${c.id}">Mehr</button>`}</div></div>`;
   }).join('') || `<div class="empty" style="display:block">Noch keine Wettbewerbe<br><button class="btn primary" data-click="openWizard">Ersten Wettbewerb anlegen</button></div>`;
 }
 const listed = id => app.contests.find(c => c.id === Number(id));
-actions.useContest = async id => { await openContest(Number(id)); resetEntry(); go('entry'); };
+actions.useContest = async id => { await openContest(Number(id)); resetEntry(); form.disc = null; go(isOpen() ? 'entry' : 'leaderboard'); };
+actions.contestMenu = id => {
+  const c = listed(id);
+  const item = (name, text, action, cls = '') => `<button class="option ${cls}" data-click="menuPick" data-action="${action}" data-arg="${id}">${icon(name)}<strong>${text}</strong></button>`;
+  $('menu-title').textContent = c.name;
+  $('menu-body').innerHTML = item('qr-code', 'QR-Aushang drucken', 'printPoster') + item('history', 'Änderungsprotokoll', 'contestLog') + item('copy', 'Duplizieren', 'duplicateContest')
+    + item('download', 'Exportieren', 'exportContest') + (c.isOwner ? item('trash-2', 'Löschen', 'deleteContest', 'danger') : '');
+  openDialog('dlg-menu');
+};
+actions.menuPick = (id, el) => { closeDialog('dlg-menu'); return actions[el.dataset.action](id); };
 actions.exportContest = async id => saveJson(await get(`/contests/${id}/export`), `aeroscore-${fileSafe(listed(id).name)}-${fileStamp()}.json`);
 actions.duplicateContest = async id => {
-  const name = await ask({ title: 'Wettbewerb duplizieren', text: 'Einstellungen und Teilnehmer werden übernommen, Wertungen und Passwort nicht.', ok: 'Duplizieren', input: 'Kopie von ' + listed(id).name });
+  const name = await ask({ title: 'Wettbewerb duplizieren', text: 'Einstellungen und Teilnehmer werden übernommen, Wertungen nicht. Für Besucher wird ein neues Passwort vergeben.', ok: 'Duplizieren', input: 'Kopie von ' + listed(id).name });
   if (!name) return;
   await request('POST', `/contests/${id}/duplicate`, { name });
   await loadContests();
@@ -50,7 +58,7 @@ const wiz = { step: 0, participants: [] };
 const WIZ_STEPS = ['Grunddaten', 'Disziplinen', 'Regeln', 'Teilnehmer'];
 actions.openWizard = async () => {
   wiz.participants = [];
-  $('wiz-base').innerHTML = baseFields('wiz', { name: '', date: '', location: '' });
+  showBase('wiz', { name: '', date: '', location: '', password: Privacy.newPassword() });
   renderDiscs('wiz', Scoring.DEFAULTS);
   seg('wp-cat', CATEGORY, 'senior');
   seg('wp-type', PLANE, 'sail');
@@ -80,11 +88,12 @@ actions.wizCancel = async () => {
 $('dlg-wizard').addEventListener('cancel', ev => { ev.preventDefault(); runAction('wizCancel', $('wiz-next'), ev); });
 actions.wizNext = async () => {
   if (wiz.step === 1 && !$('wiz-name').value.trim()) { $('wiz-name').focus(); throw new Error('Bitte einen Namen eingeben'); }
+  if (wiz.step === 1) readPassword('wiz');
   if (wiz.step === 2) checkDiscs('wiz');
   if (wiz.step < 4) return wizStep(wiz.step + 1);
   const c = await mutate('POST', '/contests', {
     name: $('wiz-name').value.trim(), date: $('wiz-date').value.trim(), location: $('wiz-location').value.trim(),
-    viewerPassword: $('wiz-password').value.trim(), settings: readRules('wiz'),
+    viewerPassword: readPassword('wiz'), settings: readRules('wiz'),
   });
   for (const [i, p] of wiz.participants.entries()) await mutate('POST', `/contests/${c.id}/participants`, { ...p, number: i + 1 });
   await showNew(c.id, 'participants', 'Wettbewerb angelegt');
@@ -138,9 +147,9 @@ actions.wizImportP = async (_, el) => {
 
 // ── Bearbeiten ──
 actions.editContest = async id => {
-  const c = await get('/contests/' + id);
+  const [c, pw] = await Promise.all([get('/contests/' + id), get(`/contests/${id}/viewer-password`).catch(() => ({ password: null }))]);
   app.editing = c;
-  $('cs-base').innerHTML = baseFields('cs', c);
+  showBase('cs', { ...c, password: pw.password });
   seg('cs-status', Object.entries(STATUS_TEXT), c.status);
   renderDiscs('cs', c.settings, c.entries);
   $('cs-share').hidden = !c.isOwner;
@@ -172,11 +181,10 @@ actions.saveContest = async () => {
   };
   // Nur mitschicken, wenn geändert: sonst überschreibt ein offener Dialog den Abschluss durch ein anderes Gerät.
   if (segValue('cs-status') !== app.editing.status) body.status = segValue('cs-status');
-  if ($('cs-nopassword')?.checked) body.viewerPassword = '';
-  else if ($('cs-password').value.trim()) body.viewerPassword = $('cs-password').value.trim();
-  await mutate('PUT', '/contests/' + id, body);
+  body.viewerPassword = readPassword('cs');
+  const res = await mutate('PUT', '/contests/' + id, body);
   closeDialog('dlg-contest');
   await loadContests();
   await refresh();
-  toast('Wettbewerb gespeichert');
+  toast('Wettbewerb gespeichert', false, id === app.contest?.id ? res.logId : null);
 };

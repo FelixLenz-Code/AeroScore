@@ -13,6 +13,7 @@
 <script src="/js/theme.js"></script>
 <script defer src="/qrcode.min.js"></script>
 <script defer src="/js/scoring.js"></script>
+<script defer src="/js/privacy.js"></script>
 <script defer src="/js/core.js"></script>
 <script defer src="/js/data.js"></script>
 <script defer src="/js/rules.js"></script>
@@ -22,6 +23,7 @@
 <script defer src="/js/board.js"></script>
 <script defer src="/js/print.js"></script>
 <script defer src="/js/beamer.js"></script>
+<script defer src="/js/log.js"></script>
 <script defer src="/js/admin.js"></script>
 <script defer src="/js/app.js"></script>
 </head>
@@ -55,6 +57,7 @@
         <option value="clubs">Vereinswertung</option>
       </select>
       <button class="btn" data-click="printBoard" id="board-print"><svg class="icon"><use href="/icons.svg#printer"/></svg><span class="lbl">Drucken</span></button>
+      <button class="btn" data-click="certificates" id="board-certs"><svg class="icon"><use href="/icons.svg#award"/></svg><span class="lbl">Urkunden</span></button>
       <button class="btn" data-click="openBeamer" id="board-beamer"><svg class="icon"><use href="/icons.svg#maximize"/></svg><span class="lbl">Vollbild</span></button>
     </div>
   </div>
@@ -72,12 +75,12 @@
     <div class="disc-tabs" id="disc-tabs"></div>
     <div class="note" id="entry-locked" style="margin-bottom:16px"></div>
     <div class="card stack">
-      <label class="field"><span>Pilot</span><select id="entry-pilot" data-change="entryPilot"></select></label>
+      <label class="field"><span>Pilot</span><select id="entry-pilot" data-change="entryPilot"></select><span class="hint" id="entry-next"></span></label>
       <label class="check"><input type="checkbox" id="entry-auto" checked>Danach zum nächsten Piloten wechseln</label>
     </div>
 
     <div data-disc="precision">
-      <div class="card">
+      <div class="card" data-measure>
         <h2>Flugzeit <span class="muted" id="clock-type"></span></h2>
         <div id="clock-auto">
           <div class="clock">
@@ -91,17 +94,18 @@
         </div>
         <label class="check"><input type="checkbox" id="time-manual" data-change="entryPreview">Zeit von Hand eingeben</label>
         <div class="grid2 tight" id="time-fields">
-          <label class="field"><span>Minuten</span><input type="number" id="time-min" min="0" max="99" inputmode="numeric" data-input="entryPreview"></label>
-          <label class="field"><span>Sekunden</span><input type="number" id="time-sec" min="0" max="59" inputmode="numeric" data-input="entryPreview"></label>
+          <label class="field"><span>Minuten</span><input type="number" id="time-min" data-enter="saveEntry" min="0" max="99" inputmode="numeric" data-input="entryPreview"></label>
+          <label class="field"><span>Sekunden</span><input type="number" id="time-sec" data-enter="saveEntry" min="0" max="59" inputmode="numeric" data-input="entryPreview"></label>
         </div>
       </div>
-      <div class="card">
+      <div class="card" data-measure>
         <h2>Abstand vom Flatterband</h2>
         <div class="grid2 tight">
-          <label class="field"><span>Meter</span><input type="number" id="dist-m" min="0" inputmode="numeric" data-input="entryPreview"></label>
-          <label class="field"><span>Zentimeter</span><input type="number" id="dist-cm" min="0" inputmode="numeric" data-input="entryPreview"></label>
+          <label class="field"><span>Meter</span><input type="number" id="dist-m" data-enter="saveEntry" min="0" inputmode="numeric" data-input="entryPreview"></label>
+          <label class="field"><span>Zentimeter</span><input type="number" id="dist-cm" data-enter="saveEntry" min="0" inputmode="numeric" data-input="entryPreview"></label>
         </div>
       </div>
+      <label class="check" style="margin-bottom:16px"><input type="checkbox" id="entry-void" data-change="entryPreview"><span>Ohne Wertung<span class="hint">Außenlandung oder Absturz: Der Durchgang zählt als geflogen und bringt 0 Punkte</span></span></label>
     </div>
 
     <div data-disc="limbo" class="card">
@@ -116,7 +120,7 @@
 
     <div data-disc="gluecksrad" class="card">
       <h2>Multiplikator vom Glücksrad</h2>
-      <input class="big" type="number" id="wheel-factor" min="0" step="any" inputmode="decimal" data-input="entryPreview" aria-label="Multiplikator">
+      <input class="big" type="number" id="wheel-factor" data-enter="saveEntry" min="0" step="any" inputmode="decimal" data-input="entryPreview" aria-label="Multiplikator">
     </div>
 
     <div data-disc="ff">
@@ -133,8 +137,8 @@
         <h2>Flugzeit</h2>
         <p class="hint">Vom Startsignal bis zur Übergabe des Wollfadens. Jede Sekunde kostet einen Punkt.</p>
         <div class="grid2 tight">
-          <label class="field"><span>Minuten</span><input type="number" id="ff-min" min="0" inputmode="numeric" data-input="entryPreview"></label>
-          <label class="field"><span>Sekunden</span><input type="number" id="ff-sec" min="0" max="59" inputmode="numeric" data-input="entryPreview"></label>
+          <label class="field"><span>Minuten</span><input type="number" id="ff-min" data-enter="saveEntry" min="0" inputmode="numeric" data-input="entryPreview"></label>
+          <label class="field"><span>Sekunden</span><input type="number" id="ff-sec" data-enter="saveEntry" min="0" max="59" inputmode="numeric" data-input="entryPreview"></label>
         </div>
       </div>
     </div>
@@ -142,7 +146,7 @@
     <div data-disc="ff-wheel" class="card">
       <h2>Gedrehter Wert</h2>
       <p class="hint">Der Wert wird mit 10 multipliziert und zum Flugergebnis addiert.</p>
-      <input class="big" type="number" id="ff-wheel-value" min="0" step="1" inputmode="numeric" data-input="entryPreview" aria-label="Gedrehter Wert">
+      <input class="big" type="number" id="ff-wheel-value" data-enter="saveEntry" min="0" step="1" inputmode="numeric" data-input="entryPreview" aria-label="Gedrehter Wert">
     </div>
 
     <div class="sum" id="entry-sum" aria-live="polite"></div>
@@ -245,6 +249,11 @@
     <textarea id="cfg-privacy-text" rows="8" maxlength="10000" data-input="cfgDirty" aria-label="Datenschutztext"></textarea>
   </div>
   <button class="btn primary block" data-click="saveConfig">Einstellungen speichern</button>
+</section>
+
+<section class="page narrow" id="page-log" hidden>
+  <div class="page-head"><h1>Protokoll</h1></div>
+  <div class="card"><p class="hint">Vorgänge rund um Benutzer, Einstellungen und Backups. Änderungen an Wertungen stehen im Protokoll des jeweiligen Wettbewerbs.</p><div class="list" id="system-log"></div></div>
 </section>
 
 <section class="page narrow" id="page-backups" hidden>
@@ -365,6 +374,28 @@
     </div>
   </div>
   <div class="dlg-foot"><button class="btn" data-click="closeDialog">Abbrechen</button><button class="btn primary" data-click="saveContest">Speichern</button></div>
+</dialog>
+
+<dialog id="dlg-menu" aria-labelledby="menu-title">
+  <div class="dlg-head"><h2 id="menu-title"></h2></div>
+  <div class="dlg-body options" id="menu-body"></div>
+  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button></div>
+</dialog>
+
+<dialog id="dlg-log" class="wide" aria-labelledby="log-title">
+  <div class="dlg-head"><h2 id="log-title"></h2></div>
+  <div class="dlg-body list" id="log-list"></div>
+  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button></div>
+</dialog>
+
+<dialog id="dlg-certs" aria-labelledby="cert-title">
+  <div class="dlg-head"><div><h2 id="cert-title">Urkunden drucken</h2><p class="hint" id="cert-info"></p></div></div>
+  <div class="dlg-body stack">
+    <div class="field"><span>Für wen?</span><div class="seg" data-seg="cert-who"></div></div>
+    <label class="field"><span>Erste Unterschrift</span><input type="text" id="cert-sign1" maxlength="60"></label>
+    <label class="field"><span>Zweite Unterschrift <em>(leer lassen, wenn nicht nötig)</em></span><input type="text" id="cert-sign2" maxlength="60"></label>
+  </div>
+  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Abbrechen</button><button class="btn primary" data-click="printCerts">Drucken</button></div>
 </dialog>
 
 <div class="beamer" id="beamer" hidden></div>

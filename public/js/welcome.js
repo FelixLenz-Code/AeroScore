@@ -28,14 +28,14 @@ const show = id => { location.href = '/#leaderboard/' + id; };
 actions.open = id => {
   const c = contests.find(x => x.id === Number(id));
   document.querySelector('.pw-form')?.remove();
-  if (!c.hasViewerPassword || sessionStorage.getItem('viewer_' + id)) return show(id);
+  if (!c.hasViewerPassword || localStorage.getItem('viewer_' + id)) return show(id);
   $('c' + id).insertAdjacentHTML('afterend', `<div class="pw-form"><input class="grow" type="password" id="pw" data-enter="unlock" data-arg="${id}" placeholder="Passwort" aria-label="Passwort"><button class="btn primary" data-click="unlock" data-arg="${id}">Öffnen</button><div class="error" id="pw-error" role="alert"></div></div>`);
   $('pw').focus();
 };
 actions.unlock = async id => {
   try {
     const { token } = await post(`/api/contests/${id}/viewer-auth`, { password: $('pw').value.trim() });
-    sessionStorage.setItem('viewer_' + id, token || '');
+    localStorage.setItem('viewer_' + id, token || '');
     show(id);
   } catch (e) { $('pw-error').textContent = e.message; $('pw').select(); }
 };

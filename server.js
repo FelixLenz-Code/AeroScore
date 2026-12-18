@@ -9,6 +9,8 @@ const auth = require('./lib/auth');
 const backup = require('./lib/backup');
 const V = require('./lib/validate');
 const S = require('./public/js/scoring.js');
+const history = require('./lib/history');
+const { shortNames, newPassword } = require('./public/js/privacy.js');
 const { version } = require('./package.json');
 
 const PORT = parseInt(process.env.PORT, 10) || 3000;
@@ -79,6 +81,7 @@ const loadContest = wrap((req, res, next) => {
 });
 const requireMember = [requireRole(), loadContest, wrap((req, res, next) => {
   if (!isMember(req.contest, req.user)) throw fail(403, 'Kein Zugriff auf diesen Wettbewerb');
+  if (req.method !== 'GET') req.before = structuredClone(req.contest);
   next();
 })];
 const requireOwner = [...requireMember, wrap((req, res, next) => {
@@ -154,6 +157,16 @@ app.use('/api/contests/import', requireRole('user'), express.json({ limit: '10mb
 app.use(express.json({ limit: '200kb' }));
 app.use((req, res, next) => { if (!req.body || typeof req.body !== 'object') req.body = {}; next(); });
 
+// Speichern, protokollieren und alle offenen Ansichten benachrichtigen.
+function commit(req, event, action, note = '') {
+  const c = req.contest, changes = history.diff(req.before, c);
+  store.writeDb(req.db);
+  const logId = changes || note ? history.add(req.user, action, { cid: c.id, changes, note }) : null;
+  broadcast(event, c.id);
+  return logId;
+}
+const purgeLog = db => history.purge(db.contests.map(c => c.id));
+
 app.get('/api/health', (req, res) => {
   store.readDb(); store.readUsers(); store.readConfig();
   res.json({ ok: true, version });
@@ -227,6 +240,7 @@ app.post('/api/users', requireAdmin, wrap(async (req, res) => {
   const id = users._nextId++;
   users.users.push({ id, username, passwordHash, role: 'user' });
   store.writeUsers(users);
+  history.add(req.user, 'user.add', { note: username });
   res.json({ id, username, role: 'user' });
 }));
 app.put('/api/users/:id', requireAdmin, wrap(async (req, res) => {
@@ -241,12 +255,14 @@ app.put('/api/users/:id', requireAdmin, wrap(async (req, res) => {
   if (username) user.username = username;
   if (passwordHash) { user.passwordHash = passwordHash; auth.dropSessionsOf(users, id); }
   store.writeUsers(users);
+  history.add(req.user, passwordHash ? 'user.password' : 'user.edit', { note: user.username });
   res.json({ ok: true });
 }));
 app.delete('/api/users/:id', requireAdmin, wrap((req, res) => {
   const id = Number(req.params.id);
   if (id === 1) throw fail(400, 'Der Administrator kann nicht gelöscht werden');
-  const users = store.readUsers();
+  const users = store.readUsers(), gone = users.users.find(u => u.id === id);
+  if (!gone) throw fail(404, 'Benutzer nicht gefunden');
   users.users = users.users.filter(u => u.id !== id);
   auth.dropSessionsOf(users, id);
   store.writeUsers(users);
@@ -254,6 +270,8 @@ app.delete('/api/users/:id', requireAdmin, wrap((req, res) => {
   db.contests = db.contests.filter(c => c.ownerId !== id);
   for (const c of db.contests) c.sharedWith = c.sharedWith.filter(u => u !== id);
   store.writeDb(db);
+  purgeLog(db);
+  history.add(req.user, 'user.delete', { note: gone.username });
   broadcast('all');
   res.json({ ok: true });
 }));
@@ -273,6 +291,7 @@ app.put('/api/config', requireAdmin, (req, res) => {
   const c = V.config(req.body, store.readConfig());
   if (!knownSound(c.fanfareStyle)) c.fanfareStyle = 'victory-chime';
   store.writeConfig(c);
+  history.add(req.user, 'config');
   broadcast('config');
   res.json({ ok: true });
 });
@@ -333,17 +352,21 @@ app.post('/api/backup/now', requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.get('/api/backup/download', requireAdmin, (req, res) => {
+  history.add(req.user, 'backup.download');
   res.attachment(`aeroscore-export-${new Date().toISOString().slice(0, 10)}.zip`).type('application/zip').send(backup.createZip());
 });
 app.post('/api/restore', requireAdmin, upload('backup', 100 * MB), wrap((req, res) => {
   if (!req.file) throw fail(400, 'Keine Datei');
   const info = backup.restoreZip(req.file.buffer);
+  history.add(req.user, 'backup.restore');
   broadcast('all');
   res.json({ ok: true, info });
 }));
 app.delete('/api/reset', requireAdmin, (req, res) => {
   // IDs zählen weiter, damit alte Links nicht auf neue Wettbewerbe zeigen.
   store.writeDb({ contests: [], _nextId: store.readDb()._nextId });
+  history.purge([]);
+  history.add(req.user, 'reset');
   broadcast('all');
   res.json({ ok: true });
 });
@@ -360,6 +383,7 @@ function addContest(db, user, data) {
   };
   db.contests.push(c);
   store.writeDb(db);
+  history.add(user, 'contest.add', { cid: c.id, note: c.name });
   broadcast('contests', c.id);
   return c;
 }
@@ -367,6 +391,23 @@ function addContest(db, user, data) {
 function publicContest({ viewerPassword, sharedWith, ownerId, _nextId, clientId, ...c }, user) {
   return { ...c, hasViewerPassword: !!viewerPassword, isOwner: ownerId === user?.userId };
 }
+// Was Besucher sehen: ohne Passwort nur gekürzte Namen, im Spannungsmodus keine Ergebnisse.
+function visitorContest(contest, user) {
+  const c = publicContest(contest, user);
+  if (isMember(contest, user) || user?.role === 'admin') return c;
+  if (!contest.viewerPassword) {
+    const names = shortNames(c.participants);
+    c.participants = c.participants.map(p => ({ ...p, name: names.get(p.id) }));
+    c.shortNames = true;
+  }
+  c.entries = c.entries.map(({ clientId, ...e }) => e);
+  if (S.isTense(c.settings, c.participants, c.entries)) {
+    c.veiled = true;
+    c.entries = c.entries.map(e => ({ id: e.id, pilotId: e.pilotId, discipline: S.discOf(e), total: 0, ...(S.hasWheel(e) && { ffWheelResult: 0 }) }));
+  }
+  return c;
+}
+const visitorPassword = v => (v === undefined ? newPassword() : V.text(v, 100));
 const contestName = v => {
   const name = V.text(v, 100);
   if (!name) throw fail(400, 'Name erforderlich');
@@ -394,7 +435,7 @@ app.post('/api/contests', requireRole('user'), wrap((req, res) => {
   assertNameFree(db, name);
   const c = addContest(db, req.user, {
     name, date: V.text(req.body.date, 40), location: V.text(req.body.location, 100),
-    settings: V.settings(req.body.settings), viewerPassword: V.text(req.body.viewerPassword, 100), ...(clientId && { clientId }),
+    settings: V.settings(req.body.settings), viewerPassword: visitorPassword(req.body.viewerPassword), ...(clientId && { clientId }),
   });
   res.json(publicContest(c, req.user));
 }));
@@ -403,14 +444,14 @@ app.post('/api/contests/import', wrap((req, res) => {
   const db = store.readDb(), { contest, skipped } = V.contest(req.body.data);
   contest.name = contestName(req.body.name || contest.name);
   assertNameFree(db, contest.name);
-  const c = addContest(db, req.user, contest);
+  const c = addContest(db, req.user, { ...contest, viewerPassword: newPassword() });
   res.json({ ...publicContest(c, req.user), skipped });
 }));
 
 app.get('/api/contests/:cid', loadContest, wrap((req, res) => {
   const user = auth.getSession(req);
   if (!canRead(req.contest, req, user)) throw fail(401, 'Passwort erforderlich', { needsViewerAuth: true });
-  res.json(publicContest(req.contest, user));
+  res.json(visitorContest(req.contest, user));
 }));
 
 app.post('/api/contests/:cid/viewer-auth', viewerLimiter, loadContest, wrap((req, res) => {
@@ -445,14 +486,15 @@ app.put('/api/contests/:cid', requireMember, wrap((req, res) => {
     }
   }
   if (V.STATUS.includes(body.status)) setStatus(c, body.status);
-  store.writeDb(db);
-  broadcast('contests', c.id);
-  res.json({ ok: true });
+  const pw = c.viewerPassword !== req.before.viewerPassword;
+  res.json({ ok: true, logId: commit(req, 'contests', 'contest.edit', pw ? (c.viewerPassword ? 'Besucherpasswort geändert' : 'Für alle öffentlich gemacht') : '') });
 }));
 
 app.delete('/api/contests/:cid', requireOwner, (req, res) => {
   req.db.contests = req.db.contests.filter(c => c !== req.contest);
   store.writeDb(req.db);
+  purgeLog(req.db);
+  history.add(req.user, 'contest.delete', { note: req.contest.name });
   broadcast('contests', req.contest.id);
   res.json({ ok: true });
 });
@@ -461,7 +503,7 @@ app.post('/api/contests/:cid/duplicate', requireMember, wrap((req, res) => {
   const src = req.contest, name = contestName(req.body.name);
   assertNameFree(req.db, name);
   const c = addContest(req.db, req.user, {
-    name, date: src.date, location: src.location, settings: structuredClone(src.settings),
+    name, date: src.date, location: src.location, settings: structuredClone(src.settings), viewerPassword: newPassword(),
     participants: src.participants.map(p => ({ ...p, lost: false })), _nextId: { p: src._nextId.p, e: 1 },
   });
   res.json(publicContest(c, req.user));
@@ -477,14 +519,12 @@ app.post('/api/contests/:cid/access', requireOwner, wrap((req, res) => {
   const id = Number(req.body.userId), c = req.contest;
   if (!store.readUsers().users.some(u => u.id === id && u.role === 'user')) throw fail(404, 'Benutzer nicht gefunden');
   if (id !== c.ownerId && !c.sharedWith.includes(id)) c.sharedWith.push(id);
-  store.writeDb(req.db);
-  broadcast('contests', c.id);
+  commit(req, 'contests', 'access.add', store.readUsers().users.find(u => u.id === id).username);
   res.json({ ok: true });
 }));
 app.delete('/api/contests/:cid/access/:uid', requireOwner, (req, res) => {
   req.contest.sharedWith = req.contest.sharedWith.filter(u => u !== Number(req.params.uid));
-  store.writeDb(req.db);
-  broadcast('contests', req.contest.id);
+  commit(req, 'contests', 'access.delete', store.readUsers().users.find(u => u.id === Number(req.params.uid))?.username || '?');
   res.json({ ok: true });
 });
 
@@ -500,33 +540,25 @@ app.post('/api/contests/:cid/participants', requireMember, wrap((req, res) => {
   if (existing) throw fail(409, 'Name bereits vorhanden', { existing });
   const p = { id: c._nextId.p++, ...data };
   c.participants.push(p);
-  store.writeDb(req.db);
-  broadcast('participants', c.id);
-  res.json(p);
+  res.json({ ...p, logId: commit(req, 'participants', 'participant.add') });
 }));
 // Startnummern gesammelt setzen: { numbers: { <id>: <nummer> } }
 app.put('/api/contests/:cid/participants/numbers', requireMember, wrap((req, res) => {
   const numbers = req.body.numbers || {};
   for (const p of req.contest.participants) if (Object.hasOwn(numbers, p.id)) p.number = V.num(numbers[p.id], 0, 99999, p.number);
-  store.writeDb(req.db);
-  broadcast('participants', req.contest.id);
-  res.json({ ok: true });
+  res.json({ ok: true, logId: commit(req, 'participants', 'numbers') });
 }));
 app.put('/api/contests/:cid/participants/:id', requireMember, wrap((req, res) => {
   const c = req.contest, i = findIn(c.participants, req.params.id, 'Teilnehmer'), id = c.participants[i].id;
   const data = V.participant(req.body, c.participants[i]);
   if (c.participants.some(p => p.id !== id && p.name === data.name)) throw fail(409, 'Name bereits vorhanden');
   c.participants[i] = { id, ...data };
-  store.writeDb(req.db);
-  broadcast('participants', c.id);
-  res.json(c.participants[i]);
+  res.json({ ...c.participants[i], logId: commit(req, 'participants', 'participant.edit') });
 }));
 app.delete('/api/contests/:cid/participants/:id', requireMember, wrap((req, res) => {
   const c = req.contest, i = findIn(c.participants, req.params.id, 'Teilnehmer'), [p] = c.participants.splice(i, 1);
   c.entries = c.entries.filter(e => e.pilotId !== p.id);
-  store.writeDb(req.db);
-  broadcast('participants', c.id);
-  res.json({ ok: true });
+  res.json({ ok: true, logId: commit(req, 'participants', 'participant.delete') });
 }));
 
 // ── Einträge ──────────────────────────────────────────────────
@@ -536,16 +568,15 @@ function setStatus(c, status) {
   if (status === 'finished') c.finishedAt = new Date().toISOString();
   else delete c.finishedAt;
 }
-function saveEntries(req, res, id) {
+function saveEntries(req, res, id, action) {
   const c = req.contest;
   c.entries = S.recalc(c.settings, c.entries);
   const done = S.isContestDone(c.settings, c.participants, c.entries);
   // Letzte Wertung schließt den Wettbewerb ab, das Löschen einer nötigen Wertung öffnet ihn wieder.
   if (!req.wasDone && done && c.status === 'active') setStatus(c, 'finished');
   if (req.wasDone && !done && c.status === 'finished') setStatus(c, 'active');
-  store.writeDb(req.db);
-  broadcast('entries', c.id);
-  res.json({ ...c.entries.find(e => e.id === id), contestStatus: c.status });
+  const logId = commit(req, 'entries', action);
+  res.json({ ...c.entries.find(e => e.id === id), contestStatus: c.status, logId });
 }
 function checkEntry(c, e, id) {
   const pilot = c.participants.find(p => p.id === e.pilotId);
@@ -559,20 +590,44 @@ app.post('/api/contests/:cid/entries', requireMember, wrap((req, res) => {
   const known = e.clientId && c.entries.find(x => x.clientId === e.clientId);
   if (known) return res.json({ ...known, contestStatus: c.status });
   checkEntry(c, e);
+  // Werten zwei Geräte denselben Piloten, fällt es hier auf: Die App schickt mit, wie viele Durchgänge sie kennt.
+  const name = c.participants.find(p => p.id === e.pilotId).name, need = S.rounds(c.settings, e.discipline);
+  const runs = c.entries.filter(x => x.pilotId === e.pilotId && S.discOf(x) === e.discipline).length;
+  if (Number.isInteger(req.body.runs) && runs > req.body.runs) throw fail(409, `${name} wurde gerade auf einem anderen Gerät gewertet`, { stale: true });
+  if (runs >= need && !req.body.extra) throw fail(409, `${name} hat schon alle ${need} Durchgänge`, { stale: true });
   const id = c._nextId.e++;
   c.entries.push({ id, ...e });
-  saveEntries(req, res, id);
+  saveEntries(req, res, id, 'entry.add');
 }));
 app.put('/api/contests/:cid/entries/:id', requireMember, wrap((req, res) => {
   const c = req.contest, i = findIn(c.entries, req.params.id, 'Eintrag'), id = c.entries[i].id;
   const e = V.entry({ ...req.body, discipline: S.discOf(c.entries[i]) }, c.settings, c.entries[i]);
   checkEntry(c, e, id);
   c.entries[i] = { id, ...e };
-  saveEntries(req, res, id);
+  saveEntries(req, res, id, 'entry.edit');
 }));
 app.delete('/api/contests/:cid/entries/:id', requireMember, wrap((req, res) => {
   req.contest.entries.splice(findIn(req.contest.entries, req.params.id, 'Eintrag'), 1);
-  saveEntries(req, res, null);
+  saveEntries(req, res, null, 'entry.delete');
+}));
+
+// ── Änderungsprotokoll ────────────────────────────────────────
+app.get('/api/log', requireAdmin, (req, res) => res.json(history.system().reverse().slice(0, 500)));
+app.get('/api/contests/:cid/log', requireMember, (req, res) => {
+  res.json(history.forContest(req.contest.id).reverse().slice(0, 500).map(r => ({ ...r, canUndo: !!r.changes && !history.revert(req.contest, r.changes).problem })));
+});
+app.post('/api/contests/:cid/log/:id/undo', requireMember, wrap((req, res) => {
+  const rec = history.forContest(req.contest.id).find(r => r.id === req.params.id);
+  if (!rec) throw fail(404, 'Vorgang nicht gefunden');
+  const { contest, problem } = history.revert(req.contest, rec.changes);
+  if (problem) throw fail(409, problem);
+  if (contest.name !== req.contest.name) assertNameFree(req.db, contest.name, contest.id);
+  const { status } = contest;
+  contest.status = req.contest.status;
+  setStatus(contest, status);
+  req.db.contests[req.db.contests.indexOf(req.contest)] = contest;
+  req.contest = contest;
+  res.json({ ok: true, logId: commit(req, 'contests', 'undo') });
 }));
 
 // ── Fehler ────────────────────────────────────────────────────

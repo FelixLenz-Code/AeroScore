@@ -129,6 +129,10 @@ test('Rechte: geteilter Zugriff darf bearbeiten, aber nicht löschen oder weiter
 
 test('Passwortgeschützte Wettbewerbe', async () => {
   const s = await ready();
+  const auto = (await s.call('POST', '/api/contests', { token: s.anna, body: { name: 'Standard' } })).data;
+  assert.equal(auto.hasViewerPassword, true, 'ohne Angabe wird ein Passwort vergeben');
+  assert.match((await s.call('GET', `/api/contests/${auto.id}/viewer-password`, { token: s.anna })).data.password, /^[a-z]+\d{4}$/);
+  assert.equal((await s.call('GET', `/api/contests/${auto.id}/viewer-password`, { token: s.bert })).status, 403);
   const c = (await s.call('POST', '/api/contests', { token: s.anna, body: { name: 'Geheim', viewerPassword: 'flug' } })).data, url = `/api/contests/${c.id}`;
   assert.equal((await s.call('GET', url)).data.needsViewerAuth, true);
   assert.equal((await s.call('GET', url, { token: s.bert })).status, 401);
@@ -195,4 +199,104 @@ test('Uploads und Sicherheits-Header', async () => {
   const home = await s.call('GET', '/');
   assert.match(home.headers.get('content-security-policy'), /script-src 'self';/);
   assert.equal(home.headers.get('x-powered-by'), null);
+});
+
+// Wettbewerb mit zwei Piloten und kurzen Wegen für Wertungen
+async function contest(s, body = {}) {
+  const c = (await s.call('POST', '/api/contests', { token: s.anna, body: { name: 'Cup', viewerPassword: '', ...body } })).data, url = `/api/contests/${c.id}`;
+  for (const name of ['Tim Berger', 'Tim Brandt']) await s.call('POST', url + '/participants', { token: s.anna, body: { name, number: 1 } });
+  return {
+    url, seen: async (opts = { token: s.anna }) => (await s.call('GET', url, opts)).data,
+    score: (pilotId, more = {}) => s.call('POST', url + '/entries', { token: s.anna, body: { pilotId, discipline: 'precision', secs: 120, cm: 0, ...more } }),
+    log: async () => (await s.call('GET', url + '/log', { token: s.anna })).data,
+    undo: id => s.call('POST', `${url}/log/${id}/undo`, { token: s.anna }),
+  };
+}
+
+test('Öffentlich: Besucher sehen gekürzte Namen, Beteiligte volle', async () => {
+  const s = await ready(), c = await contest(s);
+  assert.deepEqual((await c.seen({})).participants.map(p => p.name), ['Tim Be.', 'Tim Br.']);
+  assert.deepEqual((await c.seen({ token: s.bert })).participants.map(p => p.name), ['Tim Be.', 'Tim Br.']);
+  assert.equal((await c.seen()).participants[0].name, 'Tim Berger');
+  assert.doesNotMatch(JSON.stringify(await c.seen({})), /Berger|Brandt/);
+});
+
+test('Spannungsmodus: Besucher bekommen in der letzten Runde keine Ergebnisse', async () => {
+  const s = await ready(), c = await contest(s, { settings: { rounds: 2, tensionMode: true } });
+  await c.score(1, { cm: 77 });
+  assert.equal((await c.seen({})).entries[0].cm, 77);
+  await c.score(2, { cm: 88 });
+  const v = await c.seen({});
+  assert.equal(v.veiled, true);
+  assert.deepEqual(v.entries.map(e => Object.keys(e).sort().join()), ['discipline,id,pilotId,total', 'discipline,id,pilotId,total']);
+  assert.ok(v.entries.every(e => e.total === 0));
+  assert.equal((await c.seen()).entries[0].cm, 77);
+  await c.score(1); await c.score(2);
+  assert.equal((await c.seen({})).entries[0].cm, 77, 'nach dem letzten Flug wieder sichtbar');
+});
+
+test('Zwei Geräte: doppelte und überzählige Durchgänge fallen auf', async () => {
+  const s = await ready(), c = await contest(s, { settings: { rounds: 2 } });
+  assert.equal((await c.score(1, { runs: 0 })).status, 200);
+  const second = await c.score(1, { runs: 0 });
+  assert.deepEqual([second.status, second.data.stale], [409, true]);
+  assert.equal((await c.score(1, { runs: 1 })).status, 200);
+  assert.equal((await c.score(1)).status, 409);
+  assert.equal((await c.score(1, { runs: 2, extra: true })).status, 200);
+});
+
+test('Durchgang ohne Wertung zählt als geflogen und bringt 0 Punkte', async () => {
+  const s = await ready(), c = await contest(s, { settings: { rounds: 1 } });
+  const { data } = await c.score(1, { void: true, secs: undefined, cm: undefined });
+  assert.deepEqual([data.total, data.void], [0, true]);
+  const fixed = (await s.call('PUT', c.url + '/entries/1', { token: s.anna, body: { void: false, secs: 120, cm: 5 } })).data;
+  assert.deepEqual([fixed.total, fixed.void], [100, undefined]);
+  assert.equal((await c.score(2, { void: true })).data.contestStatus, 'finished');
+});
+
+test('Protokoll: nachvollziehen und zurücknehmen', async () => {
+  const s = await ready(), c = await contest(s, { settings: { rounds: 1 } });
+  await c.score(1);
+  const last = (await c.score(2, { cm: 100 })).data;
+  assert.equal(last.contestStatus, 'finished');
+  // Die letzte Wertung zurücknehmen öffnet den Wettbewerb wieder.
+  assert.equal((await c.undo(last.logId)).status, 200);
+  let now = await c.seen();
+  assert.deepEqual([now.status, now.entries.length], ['active', 1]);
+  // Das Rückgängig-Machen lässt sich selbst zurücknehmen, ein Vorgang aber nicht zweimal.
+  assert.equal((await c.undo(last.logId)).status, 409);
+  const redo = (await c.log())[0];
+  assert.deepEqual([redo.action, redo.user, redo.canUndo], ['undo', 'anna', true]);
+  assert.equal((await c.undo(redo.id)).status, 200);
+  assert.equal((await c.seen()).status, 'finished');
+  // Gelöschter Teilnehmer kommt mit Wertung zurück.
+  const del = (await s.call('DELETE', c.url + '/participants/1', { token: s.anna })).data;
+  assert.equal((await c.undo(del.logId)).status, 200);
+  now = await c.seen();
+  assert.deepEqual([now.participants.length, now.entries.map(e => e.total)], [2, [100, 91]]);
+  // Ein inzwischen überholter Vorgang bleibt stehen.
+  const edit = (await s.call('PUT', c.url + '/entries/1', { token: s.anna, body: { cm: 200 } })).data;
+  await s.call('PUT', c.url + '/entries/1', { token: s.anna, body: { cm: 300 } });
+  assert.equal((await c.undo(edit.logId)).status, 409);
+  // Regeln zurücknehmen rechnet alles neu.
+  await s.call('PUT', c.url, { token: s.anna, body: { settings: { wTime: 100 } } });
+  await c.undo((await c.log())[0].id);
+  assert.equal((await c.seen()).settings.wTime, 50);
+});
+
+test('Protokoll: Rechte, Datenschutz, Backup', async () => {
+  const s = await ready(), c = await contest(s);
+  await s.call('PUT', c.url, { token: s.anna, body: { viewerPassword: 'streng-geheim' } });
+  assert.equal((await s.call('GET', c.url + '/log', { token: s.bert })).status, 403);
+  assert.equal((await s.call('GET', '/api/log', { token: s.anna })).status, 403);
+  const file = () => fs.readFileSync(path.join(s.dir, 'protokoll.jsonl'), 'utf8');
+  assert.doesNotMatch(file(), /streng-geheim|passwort1/);
+  fs.appendFileSync(path.join(s.dir, 'protokoll.jsonl'), '{"abgeschnitten');
+  assert.equal((await c.log())[0].note, 'Besucherpasswort geändert');
+  const zip = Buffer.from(await (await s.call('GET', '/api/backup/download', { token: s.admin })).res.arrayBuffer());
+  assert.match(new AdmZip(zip).readAsText('data/protokoll.jsonl'), /Tim Berger/);
+  await s.call('DELETE', c.url, { token: s.anna });
+  assert.doesNotMatch(file(), /Tim Berger/, 'mit dem Wettbewerb verschwinden die Namen');
+  const sys = (await s.call('GET', '/api/log', { token: s.admin })).data;
+  assert.deepEqual([sys[0].action, sys[0].note], ['contest.delete', 'Cup']);
 });

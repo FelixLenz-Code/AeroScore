@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/FelixLenz-Code/AeroScore/main/insta
 
 Voraussetzung ist ein Linux-Rechner mit systemd, zum Beispiel Debian, Ubuntu, Raspberry Pi OS oder Fedora (x86-64 oder ARM). Am Ende zeigt der Installer die Adresse und einen Einrichtungscode. Damit legst du im Browser das Administratorkonto an oder spielst ein Backup ein.
 
-Bei einem Update werden die Daten vorher gesichert und die neue Fassung erst mit einer Kopie davon getestet. Antwortet sie nicht, läuft die alte weiter. Während des Umschaltens ist AeroScore einige Sekunden nicht erreichbar.
+Geladen wird immer die neueste [veröffentlichte Version](https://github.com/FelixLenz-Code/AeroScore/releases), die alle automatischen Tests bestanden hat. Bei einem Update werden die Daten vorher gesichert und die neue Fassung erst mit einer Kopie davon getestet. Antwortet sie nicht, läuft die alte weiter. Während des Umschaltens ist AeroScore einige Sekunden nicht erreichbar.
 
 Anderer Port bei der Erstinstallation:
 
@@ -48,7 +48,9 @@ Entfernen: `sudo systemctl disable --now aeroscore`, danach `/opt/aeroscore`, `/
 |---|---|
 | Administrator | Benutzer, Einstellungen und Backups verwalten |
 | Benutzer | Eigene Wettbewerbe anlegen und löschen, geteilte Wettbewerbe bearbeiten |
-| Besucher | Ranglisten ansehen, bei geschützten Wettbewerben mit Passwort |
+| Besucher | Ranglisten ansehen |
+
+Neue Wettbewerbe sind mit einem automatisch vergebenen Passwort geschützt. Es steht auf dem QR-Aushang, und wer den Code scannt, muss nichts eintippen. Macht man einen Wettbewerb öffentlich, sehen Besucher nur Vorname und Initial, zum Beispiel „Tim B.“. Bei gleichen Kürzeln kommen weitere Buchstaben oder die Startnummer dazu.
 
 ## Disziplinen und Punkte
 
@@ -58,13 +60,19 @@ Entfernen: `sudo systemctl disable --now aeroscore`, danach `/opt/aeroscore`, `/
 - **Glücksrad.** Der gedrehte Wert multipliziert die Summe der anderen Disziplinen.
 - **Freundschaftsfliegen.** Vereinswettbewerb mit Le-Mans-Start, Loopings, Ballon, Zeit und Glücksrad. Muss in den Einstellungen freigeschaltet werden.
 
+Eine Außenlandung wird als Durchgang **ohne Wertung** mit 0 Punkten eingetragen. Scheidet ein Pilot ganz aus, markiert man ihn bei den Teilnehmern als ausgeschieden, dann hält er den Abschluss nicht auf.
+
 Der schlechteste Durchgang lässt sich je Disziplin streichen. Das gilt, sobald ein Pilot alle Durchgänge geflogen hat, und nur bei mehr als einem Durchgang. Bei Gleichstand teilen sich Piloten den Rang. Die Vereinswertung rechnet wahlweise mit Summe oder Mittelwert.
 
 ![Wertung eintragen](Screenshots/Wertung.png)
 
+Mehrere Geräte können gleichzeitig werten. Trägt ein anderes Gerät denselben Durchgang ein, fragt die App nach. Jede Änderung steht mit Zeit und Benutzer im **Änderungsprotokoll** (Wettbewerbe, „Mehr“) und lässt sich dort zurücknehmen, solange sie nicht durch eine spätere überholt ist.
+
+**Urkunden** für die Plätze 1 bis 3 oder für alle druckt man aus der Rangliste, getrennt nach Gesamt-, Jugend- und Vereinswertung.
+
 ## Auf Beamer und Handy
 
-Die Vollbildansicht zeigt Rangliste, Startreihenfolge und einen QR-Code für Besucher. Ist der Wettbewerb beendet, folgt die Siegerehrung mit Musik. Im Spannungsmodus bleibt die Rangliste im letzten Durchgang verdeckt. Das ist nur eine optische Abdeckung, die Daten selbst sind für Besucher weiter abrufbar.
+Die Vollbildansicht zeigt Rangliste, Startreihenfolge und einen QR-Code für Besucher. Ist der Wettbewerb beendet, folgt die Siegerehrung mit Musik. Im Spannungsmodus bleibt die Rangliste im letzten Durchgang verdeckt. Besucher bekommen die Ergebnisse dann auch nicht vom Server geschickt, bis der letzte Pilot geflogen ist.
 
 ![Vollbild](Screenshots/Vollbild.png)
 
@@ -147,13 +155,16 @@ cd AeroScore
 npm install
 npm run dev    # http://localhost:3000, Daten in ./data
 npm test
+npx playwright install chromium && npm run test:browser
 ```
+
+Bei jedem Push laufen Tests für Server, Oberfläche und Installer. Eine neue Version erscheint, wenn in `package.json` eine höhere Versionsnummer steht und alles besteht.
 
 Benötigt Node.js 22 oder neuer. Der Server steht in `server.js` und `lib/`, die Oberfläche ohne Framework in `public/`. Punkte berechnet allein `public/js/scoring.js`, für Server und App gleichermaßen.
 
 ## Hinweise
 
-Der Code entstand mit Unterstützung von Claude (Anthropic), das Logo mit Google Gemini. Schrift: Barlow (SIL Open Font License). Icons: Lucide (ISC).
+Der Code entstand mit Unterstützung von Claude (Anthropic), das Logo mit Google Gemini. Fremde Bestandteile und ihre Lizenzen stehen unter [LICENSES](LICENSES/README.md).
 
 Die Software wird ohne Gewähr bereitgestellt, die Nutzung erfolgt auf eigene Verantwortung.
 

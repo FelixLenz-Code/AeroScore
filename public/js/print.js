@@ -70,7 +70,7 @@ actions.printStartList = () => {
 };
 
 // ── QR-Aushang ──
-const visitorUrl = c => `${app.config.baseUrl || location.origin}/#leaderboard/${c.id}`;
+const visitorUrl = (c, key) => `${app.config.baseUrl || location.origin}/#leaderboard/${c.id}${key ? '/' + encodeURIComponent(key) : ''}`;
 async function qrImage(text, size) {
   const box = document.createElement('div');
   new QRCode(box, { text, width: size, height: size, correctLevel: QRCode.CorrectLevel.M });
@@ -79,13 +79,46 @@ async function qrImage(text, size) {
 actions.printPoster = id => {
   const c = listed(id);
   return printDoc(`Aushang ${c.name}`, async () => {
-    const [qr, pw] = await Promise.all([qrImage(visitorUrl(c), 640), c.hasViewerPassword ? get(`/contests/${c.id}/viewer-password`) : null]);
+    const pw = c.hasViewerPassword ? await get(`/contests/${c.id}/viewer-password`) : null, qr = await qrImage(visitorUrl(c, pw?.password), 640);
     return `<div class="poster">${app.config.hasLogo ? `<img class="logo" src="${location.origin}/api/config/logo" alt="">` : ''}
       <h1>${esc(c.name)}</h1><p class="when">${esc([dateText(c.date), c.location].filter(Boolean).join(', '))}</p>
       <img class="qr" src="${qr}" alt="QR-Code"><p class="call">Rangliste live auf dem Handy</p><p class="url">${esc((app.config.baseUrl || location.origin).replace(/^https?:\/\//, ''))}/welcome</p>
       ${pw?.password ? `<p class="pw">Passwort <b>${esc(pw.password)}</b></p>` : ''}</div>`;
   }, `.poster { text-align: center; padding-top: 10mm; } .logo { max-height: 28mm; max-width: 80mm; margin-bottom: 10mm; } .poster h1 { font-size: 36pt; overflow-wrap: anywhere; } .when { font-size: 16pt; color: #47505a; margin-top: 3mm; }
      .qr { width: 100mm; height: 100mm; margin: 14mm 0 8mm; } .call { font-size: 20pt; font-weight: 600; } .url { font-size: 14pt; color: #47505a; } .pw { display: inline-block; margin-top: 8mm; font-size: 16pt; border: 1.5pt solid #14181c; border-radius: 2mm; padding: 3mm 8mm; } .pw b { font-weight: 600; margin-left: 4mm; overflow-wrap: anywhere; }`);
+};
+
+// ── Urkunden ──
+actions.certificates = () => {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('certs')) || {}; } catch { /* dann eben leer */ }
+  const kind = { all: 'Gesamtwertung', youth: 'Jugendwertung', clubs: 'Vereinswertung' }[app.view];
+  $('cert-info').textContent = `${kind}${isOpen() ? '. Achtung, der Wettbewerb läuft noch, das ist ein Zwischenstand.' : ''}`;
+  seg('cert-who', [['3', 'Plätze 1 bis 3'], ['all', app.view === 'clubs' ? 'Alle Vereine' : 'Alle Teilnehmer']], '3');
+  $('cert-sign1').value = saved.sign1 ?? 'Wettbewerbsleitung';
+  $('cert-sign2').value = saved.sign2 ?? '1. Vorsitz';
+  openDialog('dlg-certs');
+};
+actions.printCerts = async () => {
+  const c = app.contest, clubs = app.view === 'clubs', all = segValue('cert-who') === 'all';
+  const signs = [$('cert-sign1').value.trim(), $('cert-sign2').value.trim()];
+  localStorage.setItem('certs', JSON.stringify({ sign1: signs[0], sign2: signs[1] }));
+  const rows = (clubs ? clubRows().filter(r => r.name).map(r => ({ name: r.name, rank: r.rank, total: r.score })) : ranked().map(r => ({ name: r.pilot.name, rank: r.rank, total: r.total, club: c.settings.clubsEnabled ? r.pilot.club : '' })))
+    .filter(r => all || r.rank <= 3);
+  if (!rows.length) throw new Error('Keine Ergebnisse für Urkunden');
+  const kind = { all: 'der Gesamtwertung', youth: 'der Jugendwertung', clubs: 'der Vereinswertung' }[app.view];
+  const when = [dateText(c.date), c.location].filter(Boolean).join(', ');
+  await printDoc(`Urkunden ${c.name}`, () => rows.map(r => `<div class="cert"><div class="bar"></div>${app.config.hasLogo ? `<img src="${location.origin}/api/config/logo" alt="">` : ''}
+    <p class="kind">Urkunde</p><p class="event">${esc(c.name)}</p><p class="when">${esc(when)}</p>
+    <p class="who">${esc(r.name)}</p>${r.club ? `<p class="club">${esc(r.club)}</p>` : ''}
+    <p class="place">${r.rank}. Platz</p><p class="in">in ${kind} mit ${points(r.total)} ${r.total === 1 ? 'Punkt' : 'Punkten'}</p>
+    <div class="signs">${signs.filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('')}</div></div>`).join(''), `
+    @page { margin: 0; } .cert { height: 296mm; padding: 34mm 24mm 30mm; display: flex; flex-direction: column; align-items: center; text-align: center; position: relative; break-after: page; break-inside: avoid; overflow: hidden; }
+    .cert:last-child { break-after: auto; } .bar { position: absolute; inset: 0 0 auto; height: 8mm; background: #c2410c; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .cert img { max-height: 30mm; max-width: 80mm; margin-bottom: 10mm; } .kind { font-size: 46pt; font-weight: 600; line-height: 1.1; } .event { font-size: 20pt; margin-top: 8mm; overflow-wrap: anywhere; } .when, .club, .in { font-size: 14pt; color: #47505a; margin-top: 2mm; }
+    .who { font-size: 38pt; font-weight: 600; line-height: 1.15; margin-top: auto; overflow-wrap: anywhere; } .place { font: 700 64pt/1.1 'Barlow Condensed', Arial, sans-serif; color: #c2410c; margin-top: 12mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .signs { margin-top: auto; width: 100%; display: flex; gap: 20mm; justify-content: center; } .signs span { flex: 1; max-width: 70mm; border-top: 1pt solid #14181c; padding-top: 2mm; font-size: 11pt; }`);
+  closeDialog('dlg-certs');
 };
 
 // ── Ergebnisbild ──

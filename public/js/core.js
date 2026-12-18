@@ -68,13 +68,15 @@ const fileSafe = s => s.replace(/[^\wäöüÄÖÜß-]+/g, '_').slice(0, 40);
 
 // ── Meldungen und Dialoge ──
 let toastTimer;
-function toast(text, bad = false) {
+// Mit undoId bekommt die Meldung einen Knopf, der den Vorgang zurücknimmt.
+function toast(text, bad = false, undoId = null) {
   const t = $('toast');
   t.textContent = text;
+  if (undoId) t.insertAdjacentHTML('beforeend', `<button data-click="undo" data-arg="${undoId}">Rückgängig</button>`);
   t.classList.toggle('bad', bad);
   if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.hidePopover?.(), bad ? 5000 : 2500);
+  toastTimer = setTimeout(() => t.hidePopover?.(), undoId ? 7000 : bad ? 5000 : 2500);
 }
 const openDialog = id => { const d = $(id); if (!d.open) d.showModal(); };
 const closeDialog = id => $(id).close();
@@ -135,10 +137,11 @@ const FF_BALLOON_TEXT = {
 };
 // Kurzbeschreibung eines Eintrags für Listen, Rangliste und Druck
 function entryText(e) {
+  if (e.void) return 'ohne Wertung';
   switch (Scoring.discOf(e)) {
     case 'limbo': return e.limboLevel ? `${e.limboLevel} cm` : 'keine Höhe';
     case 'ballon': return e.attempts ? `${e.attempts}. Versuch` : 'kein Treffer';
-    case 'gluecksrad': return `${points(e.baseScore)} × ${factor(e.multiplier)}`;
+    case 'gluecksrad': return `${e.baseScore === undefined ? '' : points(e.baseScore) + ' '}× ${factor(e.multiplier)}`;
     case 'ff': return `${plural(e.ffLoopings, 'Looping', 'Loopings')}, ${FF_BALLOON_TEXT[e.ffBalloonResult]}, ${clock(e.ffTimeSecs)}`;
     default: return `${clock(e.secs)} min, ${meters(e.cm)}`;
   }
@@ -161,4 +164,14 @@ function footerLinks(cfg) {
   $('foot').innerHTML = (cfg.imprintEnabled ? '<a href="/impressum">Impressum</a>' : '')
     + (cfg.privacyEnabled ? '<a href="/datenschutz">Datenschutzerklärung</a>' : '');
 }
+// Bildschirm anlassen, solange gestoppt oder präsentiert wird (Browser erlauben das nur über HTTPS).
+const awake = { reasons: new Set(), lock: null };
+async function keepAwake(reason, on) {
+  awake.reasons[on ? 'add' : 'delete'](reason);
+  if (!awake.reasons.size) { awake.lock?.release(); awake.lock = null; return; }
+  if (document.hidden || (awake.lock && !awake.lock.released)) return;
+  try { awake.lock = await navigator.wakeLock?.request('screen'); } catch { /* Akku leer oder nicht erlaubt */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && awake.reasons.size) keepAwake([...awake.reasons][0], true); });
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

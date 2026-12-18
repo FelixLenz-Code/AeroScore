@@ -6,6 +6,7 @@ const PAGES = {
   participants: { title: 'Teilnehmer', role: 'user', render: () => renderParticipants() },
   contests: { title: 'Wettbewerbe', role: 'user', render: () => renderContests() },
   'admin-settings': { title: 'Einstellungen', role: 'admin', render: () => renderSettings() },
+  log: { title: 'Protokoll', role: 'admin', render: () => renderSystemLog() },
   users: { title: 'Benutzer', role: 'admin', render: () => renderUsers() },
   backups: { title: 'Backups', role: 'admin', render: () => renderBackups() },
 };
@@ -21,7 +22,8 @@ function renderShell() {
   $('account-btn').title = app.user ? `Angemeldet als ${app.user.username}` : '';
   for (const p of Object.keys(PAGES)) $('page-' + p).hidden = p !== app.page;
   const list = app.contests.filter(c => c.status !== 'archived' || c.id === app.contest?.id);
-  $('picker').hidden = !PAGES[app.page]?.render || ['contests', 'admin-settings', 'users', 'backups'].includes(app.page) || !list.length;
+  $('picker').hidden = !PAGES[app.page]?.render || ['contests', 'admin-settings', 'users', 'backups', 'log'].includes(app.page) || !list.length;
+  $('picker').classList.toggle('narrow', app.page === 'entry');
   $('contest-select').innerHTML = (app.contest ? '' : '<option value="">Wettbewerb wählen</option>') + options([...list].reverse().map(c => [c.id, c.name]), app.contest?.id);
   const st = app.contest?.status;
   $('contest-status').hidden = !st;
@@ -61,14 +63,19 @@ async function go(page, push = true) {
 actions.go = p => go(p);
 actions.toggleMenu = () => $('menu-btn').setAttribute('aria-expanded', $('tabs').classList.toggle('open'));
 window.addEventListener('popstate', async () => {
-  const [page, id] = location.hash.slice(1).split('/');
-  if (Number(id) && Number(id) !== app.contest?.id) await tryOpen(Number(id));
+  const [page, id, key] = location.hash.slice(1).split('/');
+  if (Number(id) && Number(id) !== app.contest?.id) await tryOpen(Number(id), key);
   go(page, false);
 });
 window.addEventListener('beforeunload', e => { if (admin.dirty) e.preventDefault(); });
 
 // ── Wettbewerb wählen ──
-async function tryOpen(id) {
+async function tryOpen(id, key) {
+  // Passwort aus dem QR-Code einlösen. Aus der Adresszeile verschwindet es gleich danach.
+  if (key && !app.user) {
+    const { token } = await request('POST', `/contests/${id}/viewer-auth`, { password: decodeURIComponent(key) }).catch(() => ({}));
+    if (token) localStorage.setItem('viewer_' + id, token);
+  }
   try { await openContest(id); return true; } catch (e) {
     if (e.data?.needsViewerAuth) askViewer(id);
     else if (e.status !== 404 && e.status !== 403) toast(e.message, true);
@@ -97,7 +104,7 @@ function askViewer(id) {
 actions.viewerLogin = async () => {
   try {
     const { token } = await request('POST', `/contests/${viewerId}/viewer-auth`, { password: $('viewer-pass').value.trim() });
-    sessionStorage.setItem('viewer_' + viewerId, token || '');
+    localStorage.setItem('viewer_' + viewerId, token || '');
   } catch (e) { $('viewer-error').textContent = e.message; return; }
   closeDialog('dlg-viewer');
   await openContest(viewerId);
@@ -129,9 +136,10 @@ actions.login = async () => {
 
 async function start() {
   await Promise.all([loadConfig(), loadContests().catch(e => toast(e.message, true))]);
-  const [page, id] = location.hash.slice(1).split('/');
+  const [page, id, key] = location.hash.slice(1).split('/');
   app.contest = app.base = null;
-  if (app.user?.role !== 'admin') { if (Number(id)) await tryOpen(Number(id)); else await openDefault(); }
+  if (app.user?.role !== 'admin') { if (Number(id)) await tryOpen(Number(id), key); else await openDefault(); }
+  watchRestore();
   renderOffline();
   await go(page || homePage(), false);
   if (app.user?.role === 'user' && !app.contests.length && navigator.onLine) go('contests', false);

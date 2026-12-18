@@ -104,8 +104,8 @@ actions.saveParticipant = async () => {
 actions.deleteParticipant = async id => {
   const p = pilotOf(Number(id)), n = app.contest.entries.filter(e => e.pilotId === p.id).length;
   if (!(await ask({ title: `${p.name} löschen?`, text: n ? `${plural(n, 'Wertung wird', 'Wertungen werden')} ebenfalls gelöscht. Ist nur das Modell verloren, markiere den Piloten stattdessen als ausgeschieden.` : '', ok: 'Löschen', danger: true }))) return;
-  await change('DELETE', `${contestPath()}/participants/${id}`);
-  toast('Teilnehmer gelöscht');
+  const res = await change('DELETE', `${contestPath()}/participants/${id}`);
+  toast('Teilnehmer gelöscht', false, res.logId);
 };
 
 // ── Startnummern ──
@@ -117,8 +117,8 @@ actions.shuffle = async () => {
     const j = Math.floor(Math.random() * (i + 1));
     [list[i], list[j]] = [list[j], list[i]];
   }
-  await setNumbers(list);
-  toast('Startnummern neu vergeben');
+  const res = await setNumbers(list);
+  toast('Startnummern neu vergeben', false, res.logId);
 };
 // Ziehen mit Maus, Stift oder Finger
 $('p-list').addEventListener('pointerdown', ev => {

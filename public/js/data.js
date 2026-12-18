@@ -10,7 +10,7 @@ async function request(method, path, body, { form = false, raw = false } = {}) {
   if (body && !form) headers['Content-Type'] = 'application/json';
   if (app.user) headers['x-session-token'] = app.user.token;
   const cid = path.match(/^\/contests\/(\d+)/)?.[1];
-  const viewer = cid && sessionStorage.getItem('viewer_' + cid);
+  const viewer = cid && localStorage.getItem('viewer_' + cid);
   if (viewer) headers['x-viewer-token'] = viewer;
   let res;
   try {
@@ -78,6 +78,8 @@ async function mutate(method, path, body) {
   return enqueue(method, path, body);
 }
 function enqueue(method, path, body) {
+  // Der Abgleich mit anderen Geräten gilt nur für den Moment der Eingabe.
+  if (body && 'runs' in body) { body = { ...body }; delete body.runs; }
   let q = loadQueue();
   const last = Number(path.split('/').pop());
   if (method === 'DELETE' && last < 0) {
@@ -230,6 +232,12 @@ async function change(method, path, body) {
   await refresh();
   return res;
 }
+actions.undo = async id => {
+  await request('POST', `${contestPath()}/log/${id}/undo`);
+  await loadContests();
+  await refresh();
+  toast('Rückgängig gemacht');
+};
 const contestPath = () => '/contests/' + app.contest.id;
 const isOpen = () => app.contest?.status === 'active';
 const pilotOf = id => app.contest.participants.find(p => p.id === id);

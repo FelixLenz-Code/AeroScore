@@ -64,7 +64,7 @@ small, .small { font-size: 14px; line-height: 20px; }
 /* ── Seiten ── */
 .page { max-width: 1120px; margin: 0 auto; padding: 24px 24px 64px; }
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 20px; }
-.narrow > * { max-width: 760px; }
+.page.narrow, .picker.narrow { max-width: 808px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px; margin-bottom: 16px; }
 .card > h2 { margin-bottom: 16px; }
 .card > h2 + .hint { margin-top: -12px; margin-bottom: 16px; }
@@ -249,7 +249,10 @@ dialog::backdrop { background: var(--backdrop); }
 .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .img-preview { max-height: 80px; max-width: 220px; object-fit: contain; display: block; border: 1px solid var(--line); border-radius: var(--r); padding: 8px; margin-bottom: 16px; }
 
-#toast { position: fixed; inset: auto 16px 24px; margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); border: 0; border-radius: var(--r); padding: 12px 20px; background: var(--text); color: var(--bg); font-weight: 500; }
+#toast { position: fixed; inset: 68px 16px auto; margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); border: 0; border-radius: var(--r); padding: 12px 20px; background: var(--text); color: var(--bg); font-weight: 500; }
+#toast button { margin-left: 16px; border: 0; background: none; color: inherit; font: 600 16px var(--font); text-decoration: underline; cursor: pointer; padding: 0; }
+.option.danger { color: var(--danger); }
+.field > .hint:empty { display: none; }
 #toast.bad { background: var(--danger); color: var(--bg); }
 
 .foot { max-width: 1120px; margin: 0 auto; padding: 16px 24px 32px; font-size: 14px; display: flex; gap: 16px; }

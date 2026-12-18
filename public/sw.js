@@ -2,7 +2,7 @@
 const APP = 'aeroscore-app', DATA = 'aeroscore-data';
 const FILES = [
   '/index.html', '/welcome.html', '/css/app.css', '/icons.svg', '/qrcode.min.js', '/manifest.json', '/app-icon',
-  ...['theme', 'scoring', 'core', 'data', 'rules', 'contests', 'participants', 'entry', 'board', 'print', 'beamer', 'admin', 'app', 'welcome'].map(f => `/js/${f}.js`),
+  ...['theme', 'scoring', 'privacy', 'core', 'data', 'rules', 'contests', 'participants', 'entry', 'board', 'print', 'beamer', 'log', 'admin', 'app', 'welcome'].map(f => `/js/${f}.js`),
   '/fonts/fonts.css', ...['barlow-400', 'barlow-500', 'barlow-600', 'barlow-condensed-600', 'barlow-condensed-700'].map(f => `/fonts/${f}.woff2`),
 ];
 // Nur diese Abfragen werden für die Offline-Ansicht aufgehoben. Backups, Benutzer und Passwörter nie.

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 REPO="FelixLenz-Code/AeroScore"
-REF="${AEROSCORE_REF:-main}"
+REF="${AEROSCORE_REF:-}" # leer: neueste veröffentlichte Version
 NODE_MAJOR=24
 APP=/opt/aeroscore
 STATE=/var/lib/aeroscore
@@ -180,7 +180,13 @@ main() {
   [ -L "$APP/current" ] && old=$(readlink -f "$APP/current")
   [ -n "$old" ] && [ -f "$old/server.js" ] && update=1
 
-  step "AeroScore laden"
+  if [ -z "${AEROSCORE_ARCHIVE:-}" ] && [ -z "$REF" ]; then
+    # Die Adresse leitet auf die neueste Version weiter, .../releases/tag/v2.1.0
+    REF=$(fetch -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || die "GitHub ist nicht erreichbar."
+    REF=${REF##*/}
+    [[ "$REF" =~ ^v[0-9] ]] || die "Keine veröffentlichte Version gefunden."
+  fi
+  step "AeroScore laden${REF:+ ($REF)}"
   if [ -n "${AEROSCORE_ARCHIVE:-}" ]; then cp "$AEROSCORE_ARCHIVE" "$archive"
   else fetch -o "$archive" "https://codeload.github.com/$REPO/tar.gz/$REF" || die "GitHub ist nicht erreichbar oder „$REF“ gibt es nicht."; fi
   local hash; hash=$(gzip -dc "$archive" | sha256sum | cut -c1-12)

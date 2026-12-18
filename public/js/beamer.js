@@ -33,15 +33,24 @@ actions.openBeamer = async () => {
   player.src = soundUrl(app.contest.settings.fanfareStyle || app.config.fanfareStyle || 'victory-chime');
   player.play().then(() => { if (player.muted && !beamer.podium) player.pause(); }).catch(() => {});
   document.body.style.overflow = 'hidden';
+  keepAwake('beamer', true);
   $('beamer').hidden = false;
   beamer.timer = setInterval(() => { const t = $('beamer-time'); if (t) t.textContent = beamerTime(); }, 1000);
   renderBeamer();
   if (app.contest.status === 'finished') showPodium();
-  await document.documentElement.requestFullscreen?.().catch(() => {});
+  const full = document.documentElement.requestFullscreen?.().catch(() => {});
+  // Der QR-Code enthält das Besucherpasswort, damit es niemand abtippen muss.
+  if (app.user && app.contest.hasViewerPassword) {
+    beamer.key = (await get(contestPath() + '/viewer-password').catch(() => ({}))).password;
+    paintQr();
+  }
+  await full;
 };
 actions.closeBeamer = () => {
   if (!beamer.on) return;
   beamer.on = beamer.podium = false;
+  beamer.key = null;
+  keepAwake('beamer', false);
   clearInterval(beamer.timer);
   player.pause();
   document.body.style.overflow = '';
@@ -56,11 +65,16 @@ actions.beamerMute = () => { beamer.muted = !beamer.muted; player.muted = beamer
 const paintMute = () => { const b = $('beamer-mute'); if (b) { b.innerHTML = icon(beamer.muted ? 'volume-x' : 'volume-2'); b.setAttribute('aria-label', beamer.muted ? 'Ton einschalten' : 'Ton ausschalten'); } };
 const beamerTime = () => new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
+function paintQr() {
+  if (!$('beamer-qr')) return;
+  $('beamer-qr').innerHTML = '';
+  new QRCode($('beamer-qr'), { text: visitorUrl(app.contest, beamer.key), width: 88, height: 88, correctLevel: QRCode.CorrectLevel.M });
+}
 function renderBeamer() {
   if (!beamer.on) return;
   const c = app.contest;
   if (!c) return actions.closeBeamer();
-  const el = $('beamer'), clubs = app.view === 'clubs', tense = isTense(), cols = boardColumns();
+  const el = $('beamer'), clubs = app.view === 'clubs', tense = c.veiled || isTense(), cols = boardColumns();
   const title = { all: 'Gesamtwertung', youth: 'Jugendwertung', clubs: 'Vereinswertung' }[app.view];
   // Kopf nur einmal aufbauen, sonst flackern QR-Code und Uhr bei jeder Wertung.
   if (!$('beamer-main') || el.dataset.contest !== String(c.id)) {
@@ -68,7 +82,7 @@ function renderBeamer() {
     el.innerHTML = `<header><div class="grow"><h1 id="beamer-name"></h1><p class="muted" id="beamer-title"></p></div>
       <div class="qr"><span>Rangliste<br>auf dem Handy</span><div class="qr-code" id="beamer-qr"></div></div><div class="time" id="beamer-time">${beamerTime()}</div>
       <button class="btn only" id="beamer-mute" data-click="beamerMute"></button><button class="btn only" data-click="closeBeamer" aria-label="Vollbild schließen">${icon('x')}</button></header><main id="beamer-main"></main>`;
-    new QRCode($('beamer-qr'), { text: visitorUrl(c), width: 88, height: 88, correctLevel: QRCode.CorrectLevel.M });
+    paintQr();
     paintMute();
   }
   $('beamer-name').textContent = c.name;
@@ -85,6 +99,7 @@ function renderBeamer() {
     head = boardHead(cols);
     rows = ranked().map(r => boardRow(r, cols));
   }
+  if (c.veiled) rows = [];
   // Spaltenbreiten stehen fest, weil Kopf und laufende Liste zwei Tabellen sind.
   const widths = `<colgroup><col style="width:8%"><col>${(clubs ? [...head.matchAll(/<th/g)].slice(3) : cols).map(() => `<col class="col-part" style="width:${order ? 12 : 13}%">`).join('')}<col style="width:12%"></colgroup>`;
   $('beamer-main').innerHTML = `<section class="pane pane-board"><div class="${tense ? 'veiled' : ''} pane grow"><table class="board">${widths}${head}<tbody>${rows.slice(0, 3).join('')}</tbody></table>
