@@ -46,7 +46,7 @@ async function device(options = {}) {
       await ui.until(() => app.user && app.page === 'home' && !document.getElementById('dlg-login').open);
     },
     open: async (id, tab) => { await ui.go('home'); await ui.click('enter', id); await ui.until(() => app.contest && app.page !== 'home'); if (tab) await ui.go(tab); },
-    entries: n => ui.until(x => app.contest.entries.length === x, n),
+    entries: n => ui.until(x => app.contest?.entries.length === x, n),
     pilot: id => page.selectOption('#entry-pilot', String(id)),
   };
   return ui;
@@ -137,7 +137,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await p.mouse.down();
     await p.mouse.move(to.x + 9, to.y - 8, { steps: 5 });
     await p.mouse.up();
-    await a.until(() => app.contest.participants.find(x => x.name === 'Jana Vogt').number === 1);
+    await a.until(() => app.contest?.participants.find(x => x.name === 'Jana Vogt').number === 1);
     await a.go('overview');
     await a.click('contestLog');
     await a.click('undoLog');
@@ -146,7 +146,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await a.click('confirmYes');
     await a.toast(/Rückgängig gemacht/);
     await a.shot('protokoll');
-    await a.until(() => app.contest.participants.find(x => x.name === 'Jana Vogt').number === 3);
+    await a.until(() => app.contest?.participants.find(x => x.name === 'Jana Vogt').number === 3);
     await p.locator('#dlg-log [data-click=closeDialog]').click();
   });
 
@@ -253,7 +253,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await p.unroute('**/entries');
     await p.evaluate(() => sync());
     await a.until(() => myQueue().length === 0);
-    await b.until(() => app.contest.participants.length === 4 && app.contest.entries.length === 6);
+    await b.until(() => app.contest?.participants.length === 4 && app.contest.entries.length === 6);
   });
 
   await t.test('Serverausfall trotz WLAN', async () => {
@@ -265,7 +265,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await a.click('saveEntry');
     await a.toast(/auf diesem Gerät/);
     await startServer();
-    await a.until(() => myQueue().length === 0 && app.contest.entries.length === 7 && app.contest.entries.every(e => e.id > 0));
+    await a.until(() => myQueue().length === 0 && app.contest?.entries.length === 7 && app.contest.entries.every(e => e.id > 0));
   });
 
   await t.test('Letzte Wertungen, Beamer und Siegerehrung', async () => {
@@ -274,7 +274,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await a.click('editParticipant', otto);
     await p.check('#ep-lost');
     await a.click('saveParticipant');
-    await a.until(() => app.contest.participants.some(x => x.lost));
+    await a.until(() => app.contest?.participants.some(x => x.lost));
     await a.go('overview');
     await a.shot('uebersicht-laeuft');
     await a.click('openBeamer');
