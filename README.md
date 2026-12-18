@@ -1,543 +1,150 @@
-<p align="center">
-  <img src="Screenshots/Banner.png" alt="AeroScore Logo" width="1000">
-</p>
+<img src="public/icon-512.png" alt="" width="96" align="right">
 
+# AeroScore
 
-**Wettbewerbssoftware für Modellflugvereine** — Teilnehmer verwalten, Wertungen eintragen, Ergebnisse live auf dem Beamer präsentieren.
+Wettbewerbssoftware für Modellflugvereine. Teilnehmer verwalten, am Platz per Handy werten, die Rangliste live auf Beamer und Besucherhandys zeigen.
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=Wp0oGc_fj10">
-    <img src="https://img.youtube.com/vi/Wp0oGc_fj10/maxresdefault.jpg" alt="AeroScore Demo-Video ansehen" width="700">
-  </a>
-  <br>
-  <a href="https://www.youtube.com/watch?v=Wp0oGc_fj10">▶ Demo-Video auf YouTube ansehen</a>
-</p>
+![Rangliste](Screenshots/Rangliste.png)
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=AMAwJOGiyzg">
-    <img src="https://img.youtube.com/vi/AMAwJOGiyzg/maxresdefault.jpg" alt="AeroScore Freundschaftsfliegen Demo-Video ansehen" width="700">
-  </a>
-  <br>
-  <a href="https://www.youtube.com/watch?v=AMAwJOGiyzg">▶ Freundschaftsfliegen Demo-Video auf YouTube ansehen</a>
-</p>
+## Installieren und aktualisieren
 
----
-
-## Inhalt
-
-- [Features](#features)
-- [Installation](#installation)
-- [Als systemd-Dienst einrichten (Autostart)](#als-systemd-dienst-einrichten-autostart)
-- [Hinter einem Reverse Proxy (nginx / NPM)](#hinter-einem-reverse-proxy-nginx--npm)
-- [Cloud-Backup einrichten (rclone)](#cloud-backup-einrichten-rclone)
-- [Backup wiederherstellen](#backup-wiederherstellen)
-- [Konfigurationsübersicht](#konfigurationsübersicht)
-- [Projektstruktur](#projektstruktur)
-- [Rollen](#rollen)
-
----
-
-## Features
-
-### Disziplinen
-- **Präzisionslandung** — Zeit- und Abstandswertung, konfigurierbare Gewichtung, Motor- und Segelflugzeuge
-- **Limbo** — Höhenstufen mit frei konfigurierbaren Punkten
-- **Ballonstechen** — Mehrere Versuche pro Runde, konfigurierbare Maximalpunktzahl
-- **Glücksrad** — Multiplikator auf die Gesamtpunktzahl aller anderen Disziplinen
-- **Freundschaftsfliegen** — Vereinswettbewerb mit Le-Mans-Start: Loopings, Ballonstechen (3 Anflüge) und Zeitwertung pro Pilot, danach Glücksrad-Phase (×10 Bonuspunkte). Vereinswertung per Mittelwert mit konfigurierbarer Mindestteamgröße und Strafpunkten für fehlende Piloten. (Muss vom Admin in den Einstellungen freigeschaltet werden.)
-
-<img src="Screenshots/Disziplinen.png" alt="disziplinen" width="400"/>
-
-
-### Wertung & Rangliste
-- Echtzeit-Leaderboard mit Live-Update per SSE (Server-Sent Events)
-- Dense Ranking (sportliche Wertung bei Gleichstand)
-- Jugend- und Senior-Wertung separat umschaltbar
-- **Vereinswertung** — optionale Teamwertung nach Verein (Summe oder Mittelwert), mit Detail-Ansicht pro Verein per Klick
-- Umschaltung zwischen Gesamt-, Jugend- und Vereinswertung per Dropdown
-- Schlechtesten Durchgang je Disziplin automatisch streichen (Präzision, Limbo, Ballon)
-- Neuberechnung aller Einträge bei nachträglicher Einstellungsänderung
-- **Vollbild-/Beamer-Modus** mit animierter Rangliste, Startreihenfolge, QR-Code und Siegertreppchen
-- PDF-Export für alle Wertungsarten (Gesamt, Jugend, Vereinswertung)
-- **QR-Code-Aushang als PDF** — druckbares A4-Blatt pro Wettbewerb mit großem QR-Code (Link zur Besucher-Ansicht), Wettbewerbsname, Datum/Ort und — bei passwortgeschützten Wettbewerben — dem Passwort im Klartext; mit Vereinslogo wenn konfiguriert
-
-<img src="Screenshots/Vollbild.png" alt="Vollbild" width="700"/>
-<img src="Screenshots/Animation.png" alt="Animation" width="700"/>
-
-### Verwaltung
-- Mehrere Wettbewerbe parallel verwaltbar
-- Wettbewerb duplizieren (Einstellungen + Teilnehmer übernehmen)
-- Zugriffsverwaltung: Wettbewerbe mit anderen Benutzern teilen
-- Teilnehmer und Einträge im Mehrfach-Auswahl-Modus löschen
-- Druckbare Startliste (direkt im Browser)
-- **QR-Code-Aushang** pro Wettbewerb als PDF — Button 📲 in der Wettbewerbsliste
-- Pilot-Ergebniskarte als Bild teilen oder herunterladen
-- Abgeschlossene Wettbewerbe werden nach 14 Tagen automatisch archiviert
-
-<img src="Screenshots/Teilnehmereintrag.png" alt="Teilnehmereintrag" width="700"/>
-
-### Besucher-Ansicht
-- Öffentliche Willkommensseite (`/welcome`) mit Live-Leaderboard
-- Optionaler Passwortschutz pro Wettbewerb
-- Ankündigungen (Info / Warnung / Erfolg) für Besucher
-- Willkommenstext (max. 500 Zeichen) und Vereinslogo konfigurierbar
-
-<img src="Screenshots/Welcome.jpg" alt="Besucher-Ansicht" width="700"/>
-
-### Personalisierung
-- Eigenes App-Icon hochladbar (wird auch im Browser-Tab und PWA verwendet)
-- Vereinslogo für die Willkommensseite
-- Eigene Fanfare-Sounds für die Siegerehrung (MP3/OGG/WAV)
-- Vier eingebaute Fanfare-Stile wählbar
-
-<img src="Screenshots/Einstellungen.jpg" alt="Teilnehmereintrag" width="700"/>
-
-### Technisches
-- **Offline-Modus** — Einträge werden lokal gespeichert und nach Verbindungsaufbau automatisch synchronisiert
-- **PWA** — als App auf dem Homescreen installierbar
-- **Automatisches Cloud-Backup** via rclone (alle 5 Minuten bei Änderungen, konfigurierbare Aufbewahrung)
-- Benutzer- und Rollenverwaltung (Admin / User / Besucher)
-- Optionale Impressums- und Datenschutzseiten
-
----
-
-## Installation
-
-### Schritt 1 — Node.js und npm installieren
-
-AeroScore benötigt **Node.js v18 oder neuer** sowie **npm** (den Node.js Paketmanager). npm wird bei der Standard-Node.js-Installation automatisch mitinstalliert — ein separater Installationsschritt ist nicht nötig.
-
-Prüfen ob beides bereits installiert ist:
+Derselbe Befehl installiert AeroScore und bringt es später auf den neuesten Stand:
 
 ```bash
-node --version
-npm --version
+curl -fsSL https://raw.githubusercontent.com/FelixLenz-Code/AeroScore/main/install.sh | sudo bash
 ```
 
-Wenn einer der Befehle nicht gefunden wird oder Node.js älter als v18 ist:
+Voraussetzung ist ein Linux-Rechner mit systemd, zum Beispiel Debian, Ubuntu, Raspberry Pi OS oder Fedora (x86-64 oder ARM). Am Ende zeigt der Installer die Adresse und einen Einrichtungscode. Damit legst du im Browser das Administratorkonto an oder spielst ein Backup ein.
 
-**Ubuntu / Debian:**
-```bash
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt-get install -y nodejs
-```
+Bei einem Update werden die Daten vorher gesichert und die neue Fassung erst mit einer Kopie davon getestet. Antwortet sie nicht, läuft die alte weiter. Während des Umschaltens ist AeroScore einige Sekunden nicht erreichbar.
 
-> Das Paket `nodejs` enthält auf Ubuntu/Debian seit Version 18 automatisch auch `npm`. Falls `npm` dennoch fehlt: `sudo apt-get install -y npm`
-
-**Fedora / RHEL / Rocky Linux:**
-```bash
-curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash -
-sudo dnf install -y nodejs npm
-```
-
-**Windows:** Installer von [nodejs.org](https://nodejs.org/) herunterladen und ausführen. npm wird dabei automatisch mitinstalliert.
-
-Anschließend die Installation prüfen:
+Anderer Port bei der Erstinstallation:
 
 ```bash
-node --version   # sollte v18.x oder neuer zeigen
-npm --version    # sollte 9.x oder neuer zeigen
+curl -fsSL https://raw.githubusercontent.com/FelixLenz-Code/AeroScore/main/install.sh | sudo AEROSCORE_PORT=8080 bash
 ```
 
----
-
-### Schritt 2 — Dateien entpacken
-
-Die Datei `aeroscore-deploy.zip` in das gewünschte Installationsverzeichnis entpacken:
+| Ort | Inhalt |
+|---|---|
+| `/opt/aeroscore` | Programm mit eigenem Node.js, Datensicherungen der letzten fünf Updates in `backups` |
+| `/var/lib/aeroscore/data` | Alle Daten |
+| `/etc/aeroscore.env` | Einstellungen |
 
 ```bash
-sudo unzip aeroscore-deploy.zip -d /opt/
+sudo systemctl status aeroscore       # läuft der Dienst?
+sudo journalctl -u aeroscore -f       # Protokoll mitlesen
 ```
 
-Das legt einen Ordner `/opt/modellflug/` mit folgendem Inhalt an:
+Entfernen: `sudo systemctl disable --now aeroscore`, danach `/opt/aeroscore`, `/etc/aeroscore.env` und `/etc/systemd/system/aeroscore.service` löschen. Die Daten unter `/var/lib/aeroscore` bleiben, bis du sie selbst löschst.
 
-```
-/opt/modellflug/
-├── server.js
-├── package.json
-├── package-lock.json
-├── README.md
-└── public/
-    ├── index.html
-    ├── welcome.html
-    ├── setup.html
-    └── ...
-```
+## Erste Schritte
 
-In das Verzeichnis wechseln:
+1. Als Administrator anmelden und unter **Benutzer** ein Konto für die Wettbewerbsleitung anlegen. Der Administrator richtet nur das System ein und legt selbst keine Wettbewerbe an.
+2. Mit dem neuen Konto anmelden und einen Wettbewerb anlegen.
+3. Teilnehmer eintragen, Startnummern ordnen oder auslosen, Startliste drucken.
+4. Unter **Wertung** die Ergebnisse eintragen. Nach der letzten Wertung schließt der Wettbewerb von selbst ab.
 
-```bash
-cd /opt/modellflug
-```
+| Rolle | Darf |
+|---|---|
+| Administrator | Benutzer, Einstellungen und Backups verwalten |
+| Benutzer | Eigene Wettbewerbe anlegen und löschen, geteilte Wettbewerbe bearbeiten |
+| Besucher | Ranglisten ansehen, bei geschützten Wettbewerben mit Passwort |
 
----
+## Disziplinen und Punkte
 
-### Schritt 3 — Abhängigkeiten installieren
+- **Präzisionslandung.** Volle Zeitpunkte gibt es genau beim Zeitlimit, jede Abweichung kostet. Dazu kommen Punkte für den Abstand zum Flatterband.
+- **Limbo.** Es zählt die niedrigste geschaffte Höhe. Höhen und Punkte sind frei wählbar.
+- **Ballonstechen.** Je weniger Versuche, desto mehr Punkte.
+- **Glücksrad.** Der gedrehte Wert multipliziert die Summe der anderen Disziplinen.
+- **Freundschaftsfliegen.** Vereinswettbewerb mit Le-Mans-Start, Loopings, Ballon, Zeit und Glücksrad. Muss in den Einstellungen freigeschaltet werden.
 
-```bash
-sudo npm install
-```
+Der schlechteste Durchgang lässt sich je Disziplin streichen. Das gilt, sobald ein Pilot alle Durchgänge geflogen hat, und nur bei mehr als einem Durchgang. Bei Gleichstand teilen sich Piloten den Rang. Die Vereinswertung rechnet wahlweise mit Summe oder Mittelwert.
 
-Das lädt alle benötigten Pakete herunter und legt den Ordner `node_modules/` an. Eine Internetverbindung ist dafür einmalig erforderlich. Der Vorgang dauert typischerweise 20–60 Sekunden.
+![Wertung eintragen](Screenshots/Wertung.png)
 
----
+## Auf Beamer und Handy
 
-### Schritt 4 — Server starten
+Die Vollbildansicht zeigt Rangliste, Startreihenfolge und einen QR-Code für Besucher. Ist der Wettbewerb beendet, folgt die Siegerehrung mit Musik. Im Spannungsmodus bleibt die Rangliste im letzten Durchgang verdeckt. Das ist nur eine optische Abdeckung, die Daten selbst sind für Besucher weiter abrufbar.
 
-```bash
-sudo npm start
-```
+![Vollbild](Screenshots/Vollbild.png)
 
-Die Ausgabe sollte so aussehen:
+<img src="Screenshots/Handy.png" alt="Rangliste auf dem Handy" width="260"> <img src="Screenshots/Besucher.png" alt="Besucherseite" width="260">
 
-```
-AeroScore läuft auf http://localhost:3000
-```
+Die Videos zeigen noch die Oberfläche der Version 1: [AeroScore](https://www.youtube.com/watch?v=Wp0oGc_fj10), [Freundschaftsfliegen](https://www.youtube.com/watch?v=AMAwJOGiyzg).
 
-Der Server läuft jetzt auf Port **3000** und ist im lokalen Netzwerk unter der IP-Adresse des Rechners erreichbar.
+## Ohne Verbindung
 
----
+Fällt am Platz das Netz aus, speichert die geöffnete App Teilnehmer und Wertungen auf dem Gerät und überträgt sie, sobald der Server wieder erreichbar ist. Damit sich die App auch ohne Verbindung neu öffnen lässt, muss sie über HTTPS laufen und einmal mit Verbindung geöffnet worden sein. Über eine reine HTTP-Adresse erlauben Browser das nicht.
 
-### Schritt 5 — Ersteinrichtung im Browser
+## Eigene Domain und HTTPS
 
-Den Browser öffnen und folgende Adresse aufrufen:
-
-```
-http://<IP-Adresse-des-Servers>:3000/setup
-```
-
-Beispiel bei lokaler Installation: `http://localhost:3000/setup`
-
-Auf der Setup-Seite:
-1. **Admin-Benutzernamen** eingeben (z. B. `admin`)
-2. **Passwort** wählen und bestätigen
-3. Auf **„Einrichtung abschließen"** klicken
-
-Danach ist die App unter `http://<IP>:3000` erreichbar und kann mit dem gewählten Admin-Konto genutzt werden.
-
-> Die Setup-Seite ist nach der Ersteinrichtung dauerhaft gesperrt und kann nicht erneut aufgerufen werden.
-
----
-
-### Schritt 6 — User-Konto anlegen
-
-Wettbewerbe können nur von Benutzern mit der Rolle **User** erstellt werden — der Admin-Account allein reicht dafür nicht aus. Daher muss zuerst ein User angelegt werden:
-
-1. Als Admin einloggen
-2. Oben auf **„Benutzer"** klicken
-3. **„Neuer Benutzer"** wählen und Name sowie Passwort vergeben — neu angelegte Benutzer erhalten automatisch die Rolle **User**
-4. Den Admin-Account ausloggen und sich mit dem neuen User-Konto anmelden
-
-### Schritt 7 — Ersten Wettbewerb anlegen
-
-Als User eingeloggt:
-1. Oben auf **„Wettbewerbe"** klicken
-2. **„Neuer Wettbewerb"** wählen
-3. Name, Datum und gewünschte Disziplinen konfigurieren
-4. Unter **„Teilnehmer"** die Piloten eintragen
-5. Unter **„Wertung"** Wertungen erfassen
-
----
-
-## Als systemd-Dienst einrichten (Autostart)
-
-Damit AeroScore automatisch beim Systemstart startet und nach Abstürzen neu gestartet wird, kann ein systemd-Dienst eingerichtet werden.
-
-### Service-Datei erstellen
-
-```bash
-sudo nano /etc/systemd/system/aeroscore.service
-```
-
-Folgenden Inhalt einfügen (ohne Cloud-Backup — das wird im nächsten Abschnitt ergänzt):
-
-```ini
-[Unit]
-Description=AeroScore Wettbewerbssoftware
-After=network.target
-
-[Service]
-WorkingDirectory=/opt/modellflug
-ExecStart=/usr/bin/npm start
-Restart=always
-RestartSec=5
-User=nobody
-Group=nogroup
-
-[Install]
-WantedBy=multi-user.target
-```
-
-> Hinweis: `User=nobody` sorgt dafür, dass der Prozess ohne Root-Rechte läuft. Falls `/opt/modellflug` nicht von `nobody` lesbar ist, entweder den Benutzer anpassen oder die Berechtigungen setzen:
-> ```bash
-> sudo chown -R nobody:nogroup /opt/modellflug
-> ```
-
-### Dienst aktivieren und starten
-
-```bash
-# systemd die neue Datei bekannt machen
-sudo systemctl daemon-reload
-
-# Dienst beim Systemstart automatisch starten
-sudo systemctl enable aeroscore
-
-# Dienst jetzt sofort starten
-sudo systemctl start aeroscore
-
-# Status prüfen
-sudo systemctl status aeroscore
-```
-
-Die Ausgabe von `status` sollte `active (running)` zeigen.
-
-### Nützliche Befehle
-
-```bash
-sudo systemctl stop aeroscore        # Dienst stoppen
-sudo systemctl restart aeroscore     # Dienst neu starten
-sudo journalctl -u aeroscore -f      # Logs in Echtzeit verfolgen
-sudo journalctl -u aeroscore -n 50   # letzte 50 Logzeilen anzeigen
-```
-
----
-
-## Hinter einem Reverse Proxy (nginx / NPM)
-
-Wenn AeroScore über einen Domainnamen erreichbar sein soll (z. B. `aeroscore.meinverein.de`), wird ein Reverse Proxy vorgeschaltet. Das ermöglicht auch HTTPS.
-
-### nginx — Konfigurationsblock
+Ist AeroScore aus dem Internet erreichbar, gehört ein Reverse Proxy mit HTTPS davor. Beispiel für nginx auf demselben Rechner:
 
 ```nginx
 server {
     listen 80;
-    server_name aeroscore.meinverein.de;
+    server_name aeroscore.example.org;
+    client_max_body_size 100m;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
-        proxy_read_timeout 3600s;
+        proxy_read_timeout 1h;
     }
 }
 ```
 
-Für HTTPS empfiehlt sich [Certbot](https://certbot.eff.org/), das die Konfiguration automatisch ergänzt:
+Das Zertifikat richtet `sudo certbot --nginx -d aeroscore.example.org` ein. Setze außerdem `HOST=127.0.0.1` in `/etc/aeroscore.env`, damit AeroScore nur noch über nginx erreichbar ist.
 
-```bash
-sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d aeroscore.meinverein.de
-```
+Läuft der Proxy auf einem anderen Rechner oder in Docker, zum Beispiel Nginx Proxy Manager, trage seine Adresse als `TRUST_PROXY` ein. Nur dann erkennt die Anmeldesperre die echten Adressen der Besucher.
 
-### Nginx Proxy Manager (NPM)
+## Einstellungen
 
-Im NPM-Webinterface unter **„Advanced"** folgendes eintragen:
+In `/etc/aeroscore.env`, danach `sudo systemctl restart aeroscore`:
 
-```nginx
-proxy_set_header X-Forwarded-Proto $scheme;
-proxy_buffering off;
-proxy_read_timeout 3600s;
-proxy_set_header Host $host;
-proxy_http_version 1.1;
-```
-
-### HTTPS dem Server mitteilen
-
-Damit AeroScore HSTS- und CSP-Header korrekt setzt, muss `FORCE_HTTPS=true` gesetzt werden — entweder in der systemd-Service-Datei:
-
-```ini
-[Service]
-Environment=FORCE_HTTPS=true
-```
-
-oder beim manuellen Start:
-
-```bash
-FORCE_HTTPS=true npm start
-```
-
----
-
-## Cloud-Backup einrichten (rclone)
-
-AeroScore kann alle 5 Minuten automatisch ein Backup in die Cloud hochladen, wenn Daten geändert wurden.
-
-### Schritt 1 — rclone installieren
-
-```bash
-sudo apt install rclone       # Debian / Ubuntu
-sudo dnf install rclone       # Fedora / Rocky
-```
-
-Oder manuell von [rclone.org](https://rclone.org/downloads/).
-
-### Schritt 2 — Cloud-Speicher einrichten
-
-```bash
-rclone config
-```
-
-Den interaktiven Assistenten durchlaufen. Für Hetzner Storage Box, Backblaze B2, Google Drive, OneDrive usw. gibt es je eigene Anleitungen auf [rclone.org/docs](https://rclone.org/docs/). Am Ende der Konfiguration hat das Remote einen Namen, z. B. `aeroscore-backup`.
-
-Verbindung testen:
-
-```bash
-rclone lsd aeroscore-backup:
-```
-
-### Schritt 3 — rclone-Config für den Dienst-Benutzer zugänglich machen
-
-Die rclone-Konfiguration (`rclone.conf`) liegt im Home-Verzeichnis des Benutzers, der `rclone config` ausgeführt hat. Da der systemd-Dienst als `nobody` läuft, muss die Datei für diesen Benutzer lesbar sein:
-
-```bash
-# Pfad zur Config-Datei ermitteln
-rclone config file
-
-# Config und übergeordnete Verzeichnisse lesbar machen
-chmod 644 ~/.config/rclone/rclone.conf
-chmod 755 ~/.config/rclone/
-chmod 755 ~
-```
-
-### Schritt 4 — Umgebungsvariablen in der systemd-Service-Datei setzen
-
-```bash
-sudo nano /etc/systemd/system/aeroscore.service
-```
-
-Im Abschnitt `[Service]` ergänzen — dabei `RCLONE_CONFIG` auf den vollständigen Pfad der gerade ermittelten Config-Datei setzen:
-
-```ini
-[Service]
-WorkingDirectory=/opt/modellflug
-ExecStart=/usr/bin/npm start
-Restart=always
-RestartSec=5
-User=nobody
-Group=nogroup
-Environment=RCLONE_CONFIG=/home/<deinUser>/.config/rclone/rclone.conf
-Environment=RCLONE_REMOTE=aeroscore-backup
-Environment=RCLONE_PATH=aeroscore/
-Environment=BACKUP_KEEP=14
-Environment=FORCE_HTTPS=true
-```
-
-> **Wichtig:** Ohne `RCLONE_CONFIG` schlägt das Backup mit `didn't find section in config file` fehl, weil der `nobody`-Prozess das Home-Verzeichnis des einrichtenden Benutzers nicht automatisch findet.
-
-`RCLONE_PATH` ist der Ordner im Cloud-Speicher. `BACKUP_KEEP=14` bedeutet, dass maximal 14 ZIP-Dateien aufbewahrt werden; ältere werden automatisch gelöscht.
-
-### Schritt 5 — Dienst neu laden
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl restart aeroscore
-```
-
-Den Backup-Status in der App prüfen: **Admin → Anleitungen → Backup-Status**.
-
----
-
-## Backup wiederherstellen
-
-### Option A — Per ZIP-Datei (empfohlen für Neuinstallation)
-
-1. AeroScore auf dem neuen Server installieren (Schritte 1–4 aus [Installation](#installation))
-2. Im Browser `http://<neue-IP>:3000/setup` aufrufen
-3. **„Backup einspielen"** wählen und die ZIP-Datei hochladen
-4. Nach der Wiederherstellung startet die App direkt mit allen Daten
-
-### Option B — Direkt aus der Cloud (rclone)
-
-Voraussetzung: rclone ist auf dem neuen Server eingerichtet und hat Zugriff auf das Remote.
-
-```bash
-# Daten aus der Cloud in den data/-Ordner synchronisieren
-rclone sync aeroscore-backup:aeroscore/ /opt/modellflug/data/
-
-# Server starten — kein Setup nötig, alle Daten sind bereits vorhanden
-sudo npm start
-```
-
-### Option C — Manueller ZIP-Download (aus dem Admin-Bereich)
-
-In der laufenden App unter **Admin → Backups** eine ZIP-Datei erstellen und lokal speichern. Diese ZIP kann jederzeit per Setup-Seite wieder eingespielt werden.
-
----
-
-## Konfigurationsübersicht
-
-Der Server wird ausschließlich über Umgebungsvariablen konfiguriert. Es gibt keine Konfigurationsdatei.
-
-| Variable | Beschreibung | Standard |
+| Variable | Bedeutung | Standard |
 |---|---|---|
-| `PORT` | HTTP-Port des Servers | `3000` |
-| `RCLONE_REMOTE` | Name des konfigurierten rclone-Remotes | — (kein Backup) |
-| `RCLONE_PATH` | Pfad/Ordner im Cloud-Speicher | `modellflug/` |
-| `BACKUP_KEEP` | Maximale Anzahl aufzubewahrender Backup-ZIPs | `14` |
-| `FORCE_HTTPS` | HSTS & CSP-Header erzwingen (hinter HTTPS-Proxy) | `false` |
+| `PORT` | Port des Servers | `3000` |
+| `HOST` | Adresse, auf der der Server lauscht | `0.0.0.0` |
+| `TRUST_PROXY` | IP-Adressen oder Netze vertrauter Proxys, durch Komma getrennt | `loopback` |
+| `FORCE_HTTPS` | HSTS auch ohne `X-Forwarded-Proto` senden | `false` |
+| `RCLONE_REMOTE` | Name des rclone-Speichers für Cloud-Backups | aus |
+| `RCLONE_PATH` | Ordner im Cloud-Speicher | `aeroscore/` |
+| `BACKUP_KEEP` | Anzahl der Cloud-Backups | `14` |
 
-**Beispiel — manueller Start mit allen Optionen:**
+## Backups
+
+Unter **Backups** lädt der Administrator eine ZIP-Datei mit allen Daten herunter und spielt sie dort oder bei der Einrichtung eines neuen Servers wieder ein. Auch Backups aus Version 1 werden angenommen. Punkte werden dabei neu berechnet, einzelne alte Ergebnisse können sich durch die korrigierten Regeln ändern.
+
+Mit [rclone](https://rclone.org/) sichert AeroScore Änderungen alle fünf Minuten in einen Cloud-Speicher:
 
 ```bash
-sudo PORT=3000 FORCE_HTTPS=true RCLONE_REMOTE=aeroscore-backup RCLONE_PATH=aeroscore/ BACKUP_KEEP=30 npm start
+sudo apt install rclone
+sudo -u aeroscore env HOME=/var/lib/aeroscore rclone config
 ```
 
----
+Trage danach den gewählten Namen als `RCLONE_REMOTE` in `/etc/aeroscore.env` ein und starte den Dienst neu. Die Zugangsdaten bleiben so nur für den Dienst lesbar. Zum Wiederherstellen die gewünschte ZIP-Datei aus dem Cloud-Speicher laden und einspielen.
 
-## Projektstruktur
+## Entwicklung
 
-```
-/opt/modellflug/
-├── server.js          — Backend (Node.js / Express)
-├── package.json       — Abhängigkeiten und npm-Skripte
-├── package-lock.json
-├── Readme.md
-├── public/
-│   ├── index.html     — Haupt-App (Single-Page-App)
-│   ├── welcome.html   — Besucher-Ansicht mit Live-Leaderboard
-│   ├── setup.html     — Ersteinrichtung
-│   └── ...            — Icons, Fonts, Sounds, Service Worker
-└── node_modules/      — installierte Pakete (nicht anfassen)
+```bash
+git clone https://github.com/FelixLenz-Code/AeroScore.git
+cd AeroScore
+npm install
+npm run dev    # http://localhost:3000, Daten in ./data
+npm test
 ```
 
-Beim ersten Start legt der Server automatisch den `data/`-Ordner an:
+Benötigt Node.js 22 oder neuer. Der Server steht in `server.js` und `lib/`, die Oberfläche ohne Framework in `public/`. Punkte berechnet allein `public/js/scoring.js`, für Server und App gleichermaßen.
 
-```
-data/
-├── wettbewerb.json    — alle Wettbewerbe, Teilnehmer und Einträge
-├── users.json         — Benutzerkonten und aktive Sessions
-├── config.json        — App-Einstellungen (Logo, Texte, Sounds …)
-├── logo.*             — Vereinslogo (optional, wird per App hochgeladen)
-├── icon.*             — App-Icon (optional, wird per App hochgeladen)
-└── sounds/            — eigene Fanfare-Sounds (optional)
-```
+## Hinweise
 
-> **Wichtig:** Nur der `data/`-Ordner enthält persistente Daten. Für ein manuelles Backup reicht es, diesen Ordner zu kopieren.
+Der Code entstand mit Unterstützung von Claude (Anthropic), das Logo mit Google Gemini. Schrift: Barlow (SIL Open Font License). Icons: Lucide (ISC).
 
----
+Die Software wird ohne Gewähr bereitgestellt, die Nutzung erfolgt auf eigene Verantwortung.
 
-## Rollen
-
-| Rolle | Rechte |
-|---|---|
-| **Admin** | Alles: Benutzer verwalten, Einstellungen, Backup, alle Wettbewerbe |
-| **User** | Wettbewerbe anlegen und verwalten, Teilnehmer und Wertungen erfassen |
-| **Besucher** | Leaderboard ansehen (bei passwortgeschützten Wettbewerben nach Eingabe des Passworts) |
-
----
-
-## Hinweis zur KI-Unterstützung
-
-Diese Software wurde vollständig mithilfe von **Claude** (einem KI-Assistenten von Anthropic) entwickelt. Der Autor hat die Anforderungen definiert, Entscheidungen getroffen und das Ergebnis geprüft — der Code selbst wurde durch den Dialog mit der KI generiert.
-
-Das AeroScore-Logo wurde mit **Google Gemini** erstellt.
-
-**Haftungsausschluss:** Die Software wird so bereitgestellt, wie sie ist (*as-is*), ohne jegliche Garantie auf Korrektheit, Vollständigkeit oder Eignung für einen bestimmten Zweck. Der Autor übernimmt keinerlei Haftung für Schäden, Datenverluste oder sonstige Probleme, die durch die Verwendung dieser Software entstehen. Die Nutzung erfolgt auf eigene Verantwortung.
-
----
-
-## Lizenz
-
-[![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
+Lizenz: [CC BY-NC 4.0](LICENSE)
