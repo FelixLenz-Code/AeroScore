@@ -662,6 +662,8 @@ let firstSetup;
 try {
   store.readConfig();
   firstSetup = store.isFirstSetup();
+  // Vor dem Start anlegen: Der Installer liest den Code, sobald der Server antwortet.
+  if (firstSetup) store.setupCode();
   autoArchive();
 } catch (e) {
   console.error(`Start abgebrochen: ${e.message}`);
