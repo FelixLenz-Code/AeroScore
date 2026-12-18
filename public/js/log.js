@@ -3,7 +3,7 @@
 const LOG_TEXT = {
   'contest.add': 'Wettbewerb angelegt', 'contest.edit': 'Wettbewerb geändert', 'contest.delete': 'Wettbewerb gelöscht', 'participant.add': 'Teilnehmer hinzugefügt', 'participant.edit': 'Teilnehmer geändert',
   'participant.delete': 'Teilnehmer gelöscht', numbers: 'Startnummern geändert', 'entry.add': 'Wertung eingetragen', 'entry.edit': 'Wertung geändert', 'entry.delete': 'Wertung gelöscht', undo: 'Rückgängig gemacht',
-  'access.add': 'Zugriff gegeben', 'access.delete': 'Zugriff entzogen', 'user.add': 'Benutzer angelegt', 'user.edit': 'Benutzer geändert', 'user.password': 'Passwort geändert', 'user.delete': 'Benutzer gelöscht',
+  'access.add': 'Zugriff gegeben', 'access.delete': 'Zugriff entzogen', 'helper.on': 'Helferzugang', 'helper.off': 'Helferzugang', 'user.add': 'Benutzer angelegt', 'user.edit': 'Benutzer geändert', 'user.password': 'Passwort geändert', 'user.delete': 'Benutzer gelöscht',
   config: 'Einstellungen gespeichert', 'backup.download': 'Backup heruntergeladen', 'backup.restore': 'Backup eingespielt', reset: 'Alle Wettbewerbe gelöscht',
 };
 const FIELD_TEXT = {
@@ -45,12 +45,14 @@ const logRow = (rec, undo) => {
 actions.contestLog = async id => {
   const [log, contest] = await Promise.all([get(`/contests/${id}/log`), get('/contests/' + id)]);
   app.logContest = contest;
+  app.logRecords = log;
   $('log-title').textContent = `Änderungsprotokoll ${contest.name}`;
   $('log-list').innerHTML = log.map(r => logRow(r, true)).join('') || '<p class="empty">Noch keine Vorgänge</p>';
   openDialog('dlg-log');
 };
 actions.undoLog = async id => {
-  const cid = app.logContest.id;
+  const cid = app.logContest.id, rec = app.logRecords.find(r => r.id === id);
+  if (!(await ask({ title: 'Wirklich rückgängig machen?', text: [LOG_TEXT[rec.action], ...logLines(rec)].join('\n'), ok: 'Rückgängig machen', danger: true }))) return;
   await request('POST', `/contests/${cid}/log/${id}/undo`);
   await loadContests();
   await refresh();

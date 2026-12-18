@@ -26,7 +26,7 @@ async function device(options = {}) {
     page.setDefaultTimeout(10000);
     page.on('pageerror', e => problems.push('Fehler: ' + e.message));
     page.on('dialog', d => { problems.push('Eingeschleustes Skript: ' + d.message()); d.dismiss(); });
-    page.on('console', m => { if (m.type() === 'error' && !/ERR_|status of 40[19]/.test(m.text())) problems.push(`${page.url()}: ${m.text()}`); });
+    page.on('console', m => { if (m.type() === 'error' && !/ERR_|status of 40[139]/.test(m.text())) problems.push(`${page.url()}: ${m.text()}`); });
   });
   const page = await context.newPage();
   const ui = {
@@ -135,6 +135,9 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await a.click('contestMenu');
     await p.click('#menu-body [data-action=contestLog]');
     await a.click('undoLog');
+    await p.waitForSelector('#dlg-confirm[open]');
+    await a.shot('rueckfrage');
+    await a.click('confirmYes');
     await a.toast(/Rückgängig gemacht/);
     await a.shot('protokoll');
     await a.until(() => app.contest.participants.find(x => x.name === 'Jana Vogt').number === 3);
@@ -165,6 +168,9 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await b.entries(1);
     assert.equal(await q.getAttribute('[data-arg="limbo:100"]', 'aria-pressed'), 'true', 'Eingabe am zweiten Gerät bleibt');
     await a.click('undo');
+    await p.waitForSelector('#dlg-confirm[open]');
+    await a.entries(1);
+    await a.click('confirmYes');
     await a.entries(0);
     await a.pilot(ids[0]); await measure(115, 35); await a.click('saveEntry'); await a.entries(1);
     await a.pilot(ids[0]); await measure(110, 60); await a.click('saveEntry');
@@ -337,6 +343,74 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     assert.match(text, /Jana V\./);
     assert.doesNotMatch(text, /Vogt|Berger/);
     await open.shot('handy-oeffentlich');
+  });
+
+  await t.test('Wertungsbögen und Aufkleber', async () => {
+    await a.go('participants');
+    const open = async (name, act) => {
+      const [w] = await Promise.all([a.context.waitForEvent('page'), act()]);
+      await w.waitForFunction(() => document.body?.children.length);
+      await w.waitForTimeout(400);
+      if (process.env.SHOTS) { await w.setViewportSize(name === 'bogen' ? { width: 1123, height: 794 } : { width: 794, height: 1123 }); await w.screenshot({ path: `${SHOTS}/${name}.png` }); }
+      if (name === 'aufkleber-druck' && process.env.SHOTS) await w.pdf({ path: `${SHOTS}/aufkleber.pdf`, preferCSSPageSize: true });
+      const out = await w.evaluate(() => ({ text: document.body.textContent, pages: document.querySelectorAll('.page').length, labels: document.querySelectorAll('.lab').length, mm: document.querySelector('.lab')?.getBoundingClientRect().width * 25.4 / 96,
+        over: [...document.querySelectorAll('.txt > div')].filter(d => d.scrollWidth > d.parentElement.clientWidth + 1).length }));
+      await w.close();
+      return out;
+    };
+    await a.click('printMenu');
+    assert.match((await open('bogen', () => p.click('[data-action=printSheets]'))).text, /2\. Durchgang[\s\S]*Punktrichter/);
+    await a.click('printMenu');
+    await p.click('[data-action=labels]');
+    assert.equal(await p.inputValue('#lb-format'), '70x36');
+    await p.fill('#lb-copies', '10');
+    assert.match(await p.textContent('#lb-info'), /30 Aufkleber auf 2 Bögen/);
+    const fits = await p.evaluate(() => { const b = document.getElementById('lb-preview').getBoundingClientRect(), s = document.getElementById('lb-preview').shadowRoot.querySelector('.page').getBoundingClientRect(); return Math.abs(s.width - b.width) < 4 && b.width < 500; });
+    assert.ok(fits, 'ganzer Bogen in der Vorschau sichtbar');
+    await a.shot('aufkleber');
+    for (const f of await p.$$eval('#lb-format option', o => o.map(x => x.value))) {
+      await p.selectOption('#lb-format', f);
+      assert.equal(await p.evaluate(() => document.getElementById('lb-print').disabled), false, f);
+      const wide = await p.evaluate(() => [...document.getElementById('lb-preview').shadowRoot.querySelectorAll('.txt')].filter(t => { const l = t.closest('.lab').getBoundingClientRect(), r = t.getBoundingClientRect(); return r.right > l.right + 1 || r.bottom > l.bottom + 1 || r.top < l.top - 1; }).length);
+      assert.equal(wide, 0, `Text ragt über den Aufkleber: ${f}`);
+    }
+    await p.fill('#lb-cols', '9');
+    assert.match(await p.textContent('#lb-info'), /passt es nicht auf A4/);
+    await p.selectOption('#lb-format', '70x36');
+    const out = await open('aufkleber-druck', () => a.click('printLabels'));
+    assert.deepEqual([out.pages, out.labels, Math.round(out.mm), out.over], [2, 30, 70, 0]);
+    await p.locator('#dlg-labels [data-click=closeDialog]').click();
+  });
+
+  await t.test('Helfer werten per QR-Code ohne Konto', async () => {
+    await p.evaluate(async id => { await request('PUT', `/contests/${id}`, { status: 'active', settings: { rounds: 3 } }); await refresh(); }, cid);
+    await a.go('contests');
+    await a.click('contestMenu');
+    await p.click('[data-action=helpers]');
+    await p.waitForSelector('#dlg-helpers[open]');
+    await a.shot('helfer-einladen');
+    const url = await p.evaluate(() => helperUrl(app.helping.c, app.helping.key));
+    const h = await device({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await h.page.goto(url);
+    await h.page.fill('#hl-name', 'Uli');
+    await h.shot('helfer-name');
+    await h.click('helperLogin');
+    await h.page.waitForSelector('#page-entry:not([hidden])');
+    assert.ok(!h.page.url().includes('helfer'));
+    await h.click('entryDisc', 'precision');
+    await h.page.check('#time-manual');
+    await h.page.fill('#time-min', '2');
+    await h.page.fill('#dist-cm', '10');
+    const n = await h.page.evaluate(() => app.contest.entries.length);
+    await h.click('saveEntry');
+    await h.entries(n + 1);
+    await h.shot('helfer-wertung');
+    assert.equal(await h.page.locator('#tabs button').count(), 2);
+    await h.page.reload();
+    await h.entries(n + 1);
+    await a.click('stopHelper');
+    await a.click('confirmYes');
+    await h.page.waitForSelector('#dlg-confirm[open] :text("Helferzugang beendet")');
   });
 
   await t.test('Spannungsmodus für Besucher', async () => {

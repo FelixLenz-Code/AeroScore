@@ -48,6 +48,7 @@ Entfernen: `sudo systemctl disable --now aeroscore`, danach `/opt/aeroscore`, `/
 |---|---|
 | Administrator | Benutzer, Einstellungen und Backups verwalten |
 | Benutzer | Eigene Wettbewerbe anlegen und löschen, geteilte Wettbewerbe bearbeiten |
+| Helfer | In einem Wettbewerb werten, ohne Konto |
 | Besucher | Ranglisten ansehen |
 
 Neue Wettbewerbe sind mit einem automatisch vergebenen Passwort geschützt. Es steht auf dem QR-Aushang, und wer den Code scannt, muss nichts eintippen. Macht man einen Wettbewerb öffentlich, sehen Besucher nur Vorname und Initial, zum Beispiel „Tim B.“. Bei gleichen Kürzeln kommen weitere Buchstaben oder die Startnummer dazu.
@@ -67,6 +68,10 @@ Der schlechteste Durchgang lässt sich je Disziplin streichen. Das gilt, sobald 
 ![Wertung eintragen](Screenshots/Wertung.png)
 
 Mehrere Geräte können gleichzeitig werten. Trägt ein anderes Gerät denselben Durchgang ein, fragt die App nach. Jede Änderung steht mit Zeit und Benutzer im **Änderungsprotokoll** (Wettbewerbe, „Mehr“) und lässt sich dort zurücknehmen, solange sie nicht durch eine spätere überholt ist.
+
+**Helfer** brauchen kein Konto: Unter „Mehr“, „Helfer einladen“ erscheint ein QR-Code. Wer ihn scannt und seinen Namen eingibt, kann in diesem einen Wettbewerb werten. Der Zugang lässt sich jederzeit beenden.
+
+Bei den Teilnehmern gibt es neben der Startliste auch leere **Wertungsbögen** für den Fall, dass Strom oder Technik ausfallen, und **Aufkleber** mit Startnummer und Name mit Vorschau für gängige A4-Bögen (Standard 70 × 36 mm) oder eigene Maße.
 
 **Urkunden** für die Plätze 1 bis 3 oder für alle druckt man aus der Rangliste, getrennt nach Gesamt-, Jugend- und Vereinswertung.
 
@@ -168,4 +173,6 @@ Der Code entstand mit Unterstützung von Claude (Anthropic), das Logo mit Google
 
 Die Software wird ohne Gewähr bereitgestellt, die Nutzung erfolgt auf eigene Verantwortung.
 
-Lizenz: [CC BY-NC 4.0](LICENSE)
+## Lizenz
+
+[PolyForm Noncommercial 1.0.0](LICENSE): Vereine und Privatpersonen dürfen AeroScore kostenlos nutzen, anpassen und weitergeben. Kommerzielle Nutzung ist nicht erlaubt. Für Versionen bis einschließlich 2.1.1 gilt weiter CC BY-NC 4.0.

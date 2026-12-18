@@ -84,7 +84,7 @@ function renderEntry() {
 
   const note = !isOpen() ? `Der Wettbewerb ist ${STATUS_TEXT[c.status].toLowerCase()}.`
     : !flying().length ? 'Es gibt noch keine Teilnehmer.' : allDone(disc) ? 'Alle Durchgänge dieser Disziplin sind eingetragen.' : '';
-  $('entry-locked').innerHTML = esc(note) + (isOpen() ? '' : '<br><button class="btn sm" data-click="reopen" style="margin-top:8px">Wettbewerb wieder öffnen</button>');
+  $('entry-locked').innerHTML = esc(note) + (isOpen() || app.user.role !== 'user' ? '' : '<br><button class="btn sm" data-click="reopen" style="margin-top:8px">Wettbewerb wieder öffnen</button>');
   $('entry-locked').hidden = !note;
   $('entry-save').disabled = !!note;
 

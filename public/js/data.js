@@ -44,8 +44,13 @@ async function restoreSession() {
   } catch { /* offline: gespeicherte Sitzung gilt weiter, der Server prüft beim Übertragen */ }
 }
 function sessionLost() {
+  const helper = app.user?.role === 'helper';
   setUser(null);
   renderShell();
+  if (helper) {
+    ask({ title: 'Helferzugang beendet', text: 'Lass dir von der Wettbewerbsleitung den aktuellen QR-Code zeigen und scanne ihn neu. Nicht übertragene Wertungen bleiben auf diesem Gerät, wenn du denselben Namen eingibst.' });
+    return;
+  }
   $('login-error').textContent = 'Deine Sitzung ist abgelaufen. Nicht übertragene Änderungen bleiben gespeichert.';
   openDialog('dlg-login');
 }
@@ -232,7 +237,9 @@ async function change(method, path, body) {
   await refresh();
   return res;
 }
-actions.undo = async id => {
+actions.undo = async (id, el) => {
+  const what = el.parentElement.firstChild.textContent;
+  if (!(await ask({ title: 'Wirklich rückgängig machen?', text: `Zurückgenommen wird: ${what}`, ok: 'Rückgängig machen', danger: true }))) return;
   await request('POST', `${contestPath()}/log/${id}/undo`);
   await loadContests();
   await refresh();

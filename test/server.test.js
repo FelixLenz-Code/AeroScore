@@ -300,3 +300,37 @@ test('Protokoll: Rechte, Datenschutz, Backup', async () => {
   const sys = (await s.call('GET', '/api/log', { token: s.admin })).data;
   assert.deepEqual([sys[0].action, sys[0].note], ['contest.delete', 'Cup']);
 });
+
+test('Helferzugang: werten ja, alles andere nein, jederzeit beendbar', async () => {
+  const s = await ready(), c = await contest(s, { viewerPassword: 'geheim' }), cid = c.url.split('/').pop();
+  const { key } = (await s.call('POST', c.url + '/helper', { token: s.anna })).data;
+  assert.equal((await s.call('GET', c.url + '/helper', { token: s.bert })).status, 403);
+  const join = (k, name = 'Uli') => s.call('POST', c.url + '/helper-auth', { body: { key: k, name } });
+  assert.equal((await join('falsch')).status, 401);
+  assert.equal((await join(key, ' ')).status, 400);
+  const { token } = (await join(key)).data, h = { token };
+  assert.equal((await s.call('GET', '/api/auth/me', h)).data.role, 'helper');
+  const seen = await s.call('GET', c.url, h);
+  assert.equal(seen.data.participants[0].name, 'Tim Berger');
+  assert.ok(!JSON.stringify(seen.data).includes(key));
+  const body = { pilotId: 1, discipline: 'precision', secs: 120, cm: 0 };
+  const e = (await s.call('POST', c.url + '/entries', { ...h, body })).data;
+  assert.equal(e.total, 100);
+  assert.equal((await c.log())[0].user, 'Uli (Helfer)');
+  const other = (await c.score(2)).data;
+  assert.equal((await s.call('POST', `${c.url}/log/${other.logId}/undo`, h)).status, 403, 'fremde Wertung');
+  assert.equal((await s.call('POST', `${c.url}/log/${e.logId}/undo`, h)).status, 200, 'eigene Wertung');
+  // Alles außer Werten ist zu, auch andere Wettbewerbe.
+  const second = (await s.call('POST', '/api/contests', { token: s.anna, body: { name: 'Anderer' } })).data.id;
+  for (const [m, u] of [['PUT', c.url], ['DELETE', c.url], ['GET', c.url + '/log'], ['GET', c.url + '/helper'], ['GET', c.url + '/viewer-password'], ['GET', c.url + '/export'], ['POST', c.url + '/participants'],
+    ['POST', '/api/contests'], ['POST', '/api/contests/import'], ['GET', '/api/users/list'], ['GET', '/api/users'], ['GET', '/api/backup/download'], ['POST', `/api/contests/${second}/entries`]]) {
+    const r = await s.call(m, u, { ...h, body: m === 'GET' ? undefined : { name: 'X' } });
+    assert.ok([401, 403].includes(r.status), `${m} ${u}: ${r.status}`);
+  }
+  assert.deepEqual((await s.call('GET', '/api/contests', h)).data.map(x => x.id), [Number(cid)]);
+  assert.ok(!JSON.stringify((await s.call('GET', c.url + '/export', { token: s.anna })).data).includes(key));
+  await s.call('DELETE', c.url + '/helper', { token: s.anna });
+  assert.equal((await s.call('POST', c.url + '/entries', { ...h, body })).status, 401);
+  assert.equal((await s.call('GET', '/api/auth/me', h)).data.loggedIn, false);
+  assert.equal((await join(key)).status, 401);
+});

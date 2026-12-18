@@ -70,6 +70,8 @@ actions.printStartList = () => {
 };
 
 // ── QR-Aushang ──
+const POSTER_CSS = `.poster { text-align: center; padding-top: 10mm; } .logo { max-height: 28mm; max-width: 80mm; margin-bottom: 10mm; } .poster h1 { font-size: 36pt; overflow-wrap: anywhere; } .when { font-size: 16pt; color: #47505a; margin-top: 3mm; }
+     .qr { width: 100mm; height: 100mm; margin: 14mm 0 8mm; } .call { font-size: 20pt; font-weight: 600; } .url { font-size: 14pt; color: #47505a; } .pw { display: inline-block; margin-top: 8mm; font-size: 16pt; border: 1.5pt solid #14181c; border-radius: 2mm; padding: 3mm 8mm; } .pw b { font-weight: 600; margin-left: 4mm; overflow-wrap: anywhere; }`;
 const visitorUrl = (c, key) => `${app.config.baseUrl || location.origin}/#leaderboard/${c.id}${key ? '/' + encodeURIComponent(key) : ''}`;
 async function qrImage(text, size) {
   const box = document.createElement('div');
@@ -84,8 +86,131 @@ actions.printPoster = id => {
       <h1>${esc(c.name)}</h1><p class="when">${esc([dateText(c.date), c.location].filter(Boolean).join(', '))}</p>
       <img class="qr" src="${qr}" alt="QR-Code"><p class="call">Rangliste live auf dem Handy</p><p class="url">${esc((app.config.baseUrl || location.origin).replace(/^https?:\/\//, ''))}/welcome</p>
       ${pw?.password ? `<p class="pw">Passwort <b>${esc(pw.password)}</b></p>` : ''}</div>`;
-  }, `.poster { text-align: center; padding-top: 10mm; } .logo { max-height: 28mm; max-width: 80mm; margin-bottom: 10mm; } .poster h1 { font-size: 36pt; overflow-wrap: anywhere; } .when { font-size: 16pt; color: #47505a; margin-top: 3mm; }
-     .qr { width: 100mm; height: 100mm; margin: 14mm 0 8mm; } .call { font-size: 20pt; font-weight: 600; } .url { font-size: 14pt; color: #47505a; } .pw { display: inline-block; margin-top: 8mm; font-size: 16pt; border: 1.5pt solid #14181c; border-radius: 2mm; padding: 3mm 8mm; } .pw b { font-weight: 600; margin-left: 4mm; overflow-wrap: anywhere; }`);
+  }, POSTER_CSS);
+};
+
+// ── Wertungsbögen ──
+// Leere Tabellen zum Ausfüllen von Hand, eine Seite oder mehr je Disziplin.
+actions.printSheets = () => {
+  const c = app.contest, s = c.settings, pilots = byNumber(c.participants.filter(p => !p.lost)), planes = hasPlanes();
+  const FIELDS = { precision: ['Zeit', 'Abstand'], limbo: ['Höhe'], ballon: ['Versuch'], gluecksrad: ['Faktor'], ff: ['Loopings (0–4)', 'Ballon', 'Zeit', 'Rad'] };
+  const HINT = {
+    precision: `Zeit in Minuten und Sekunden, Abstand in Zentimetern. Optimum Motor ${clock(s.limitMotor)}, Segler ${clock(s.limitSail)}. Außenlandung: oW eintragen.`,
+    limbo: `Niedrigste geschaffte Höhe in Zentimetern: ${s.limboLevels.map(l => l.height).join(', ')}. Keine geschafft: 0.`,
+    ballon: `Getroffen beim wievielten Versuch (1 bis ${s.ballonAttempts}). Kein Treffer: 0.`, gluecksrad: 'Gedrehter Multiplikator.',
+    ff: 'Ballon: T1, T2, T3 für Treffer im 1., 2., 3. Anflug, 0 für keinen Treffer, L1, L2 für Landung nach dem 1., 2. Anflug.',
+  };
+  return printDoc(`Wertungsbögen ${c.name}`, () => Scoring.discs(s).map(d => {
+    const n = Scoring.rounds(s, d), f = FIELDS[d], rounds = Array.from({ length: n }, (_, i) => i + 1);
+    return `<div class="sheet">${printHead(DISC[d])}<p class="how">${esc(HINT[d])}</p><table><thead>
+      ${n > 1 ? `<tr><th colspan="${planes && d === 'precision' ? 3 : 2}"></th>${rounds.map(r => `<th colspan="${f.length}" class="c">${r}. Durchgang</th>`).join('')}</tr>` : ''}
+      <tr><th class="l nrc">Nr.</th><th class="l">Pilot</th>${planes && d === 'precision' ? '<th class="l">Typ</th>' : ''}${rounds.map(() => f.map(x => `<th class="c">${x}</th>`).join('')).join('')}</tr></thead><tbody>
+      ${pilots.map(p => `<tr><td class="l">${nr(p.number)}</td><td class="l name">${esc(p.name)}</td>${planes && d === 'precision' ? `<td class="l">${p.planeType === 'motor' ? 'Motor' : 'Segler'}</td>` : ''}${rounds.map(() => f.map(() => '<td class="box"></td>').join('')).join('')}</tr>`).join('')}
+      </tbody></table><p class="sign">Punktrichter</p></div>`;
+  }).join(''), `@page { size: A4 landscape; margin: 12mm; } .sheet { break-after: page; } .sheet:last-child { break-after: auto; } .how { margin: -3mm 0 4mm; } .c { text-align: center; } .nrc { width: 14mm; }
+    td { height: 9mm; } td.box, th.c { border: .75pt solid #59636d; } td.box { min-width: 16mm; } .name { max-width: 70mm; overflow-wrap: anywhere; } .sign { margin-top: 14mm; width: 70mm; border-top: .75pt solid #14181c; padding-top: 1mm; font-size: 9pt; }`);
+};
+
+// ── Aufkleber ──
+// [Breite, Höhe, Spalten, Reihen, Abstand seitlich] in mm. Die Ränder ergeben sich, weil Bögen mittig gestanzt sind.
+const LABELS = {
+  '70x36': [70, 36, 3, 8], '70x37': [70, 37, 3, 8], '70x42.3': [70, 42.3, 3, 7], '63.5x38.1': [63.5, 38.1, 3, 7, 2.5], '63.5x33.9': [63.5, 33.9, 3, 8, 2.5],
+  '99.1x38.1': [99.1, 38.1, 2, 7, 2.5], '97x42.3': [97, 42.3, 2, 6], '105x37': [105, 37, 2, 8], '105x57': [105, 57, 2, 5], '105x74': [105, 74, 2, 4], '52.5x29.7': [52.5, 29.7, 4, 10],
+};
+const LABEL_FIELDS = [['w', 'Breite (mm)'], ['h', 'Höhe (mm)'], ['cols', 'Spalten'], ['rows', 'Reihen'], ['gx', 'Abstand seitlich (mm)'], ['gy', 'Abstand darunter (mm)']];
+const LABEL_CSS = `.page { position: relative; width: 210mm; height: 296.9mm; overflow: hidden; background: #fff; color: #14181c; font-family: 'Barlow', Arial, sans-serif; break-after: page; } .page:last-child { break-after: auto; }
+  .lab { position: absolute; overflow: hidden; } .frame { outline: .25mm solid #8d969f; outline-offset: -.12mm; } .in { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; box-sizing: border-box; }
+  .num { font-family: 'Barlow Condensed', Arial, sans-serif; font-weight: 700; line-height: 1; flex: none; } .txt { font-weight: 600; line-height: 1.15; } .cl { font-weight: 400; color: #47505a; margin-top: .6mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }`;
+const savedLabels = () => { try { return JSON.parse(localStorage.getItem('labels')) || {}; } catch { return {}; } };
+const signedMm = id => { const n = parseFloat($(id).value.replace(',', '.').replace('−', '-')); return Number.isFinite(n) ? Math.max(-20, Math.min(20, n)) : 0; };
+
+actions.labels = async () => {
+  const o = savedLabels(), own = { w: 70, h: 36, cols: 3, rows: 8, gx: 0, gy: 0, ...o.own };
+  const size = ([w, h, c, r]) => `${factor(w)} × ${factor(h)} mm, ${c * r} je Bogen`;
+  $('lb-format').innerHTML = options([...Object.entries(LABELS).map(([k, v]) => [k, size(v)]), ['custom', 'Eigene Maße']], o.format || '70x36');
+  $('lb-own').innerHTML = LABEL_FIELDS.map(([k, t]) => `<label class="field"><span>${t}</span><input type="text" inputmode="decimal" id="lb-${k}" value="${factor(own[k])}" data-input="labelPreview"></label>`).join('');
+  $('lb-copies').value = o.copies || 1;
+  $('lb-start').value = 1;
+  $('lb-dx').value = factor(o.dx || 0);
+  $('lb-dy').value = factor(o.dy || 0);
+  $('lb-frame').checked = false;
+  $('lb-club').checked = !!o.club;
+  $('lb-club-row').hidden = !app.contest.settings.clubsEnabled;
+  openDialog('dlg-labels');
+  await Promise.all([document.fonts.load("600 40px 'Barlow'"), document.fonts.load("700 40px 'Barlow Condensed'")]);
+  actions.labelPreview();
+};
+function labelLayout() {
+  let l;
+  if ($('lb-format').value === 'custom') {
+    l = {};
+    for (const [k, t] of LABEL_FIELDS) {
+      l[k] = decimal('lb-' + k);
+      if (l[k] === null || (!['gx', 'gy'].includes(k) && l[k] < 1)) throw new Error(`Bitte einen gültigen Wert eingeben: ${t}`);
+    }
+    l.cols = Math.floor(l.cols);
+    l.rows = Math.floor(l.rows);
+  } else {
+    const [w, h, cols, rows, gx = 0] = LABELS[$('lb-format').value];
+    l = { w, h, cols, rows, gx, gy: 0 };
+  }
+  const width = l.cols * l.w + (l.cols - 1) * l.gx, height = l.rows * l.h + (l.rows - 1) * l.gy;
+  if (width > 210.1 || height > 297.1) throw new Error(`So passt es nicht auf A4: Die Aufkleber brauchen ${factor(Math.round(width))} × ${factor(Math.round(height))} mm`);
+  return { ...l, x: (210 - width) / 2 + signedMm('lb-dx'), y: (297 - height) / 2 + signedMm('lb-dy') };
+}
+// Größte Schrift, mit der der Name in eine oder zwei Zeilen passt. Maße in mm.
+function fitName(name, width, height) {
+  const g = document.createElement('canvas').getContext('2d');
+  g.font = "600 100px 'Barlow'";
+  const words = name.split(/\s+/), splits = [[name], ...words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')])];
+  return splits.map(lines => ({ lines, size: Math.min(width / Math.max(...lines.map(t => g.measureText(t).width / 100)), height / (lines.length * 1.15)) })).sort((a, b) => b.size - a.size)[0];
+}
+function labelHtml(p, l, clubs) {
+  // Innen Platz lassen: Drucker erreichen den Blattrand nicht, und kleine Verschiebungen fallen nicht auf.
+  const pad = Math.min(5, l.w * 0.12, l.h * 0.12), iw = l.w - 2 * pad, ih = l.h - 2 * pad, side = l.w / l.h > 1.3, num = String(p.number || '');
+  const club = clubs && p.club ? Math.min(3.6, ih * 0.12) : 0, nw = side ? iw * 0.34 : iw, nh = side ? ih : ih * 0.55;
+  const numSize = num ? Math.min(nh, nw / (num.length * 0.46)) : 0;
+  const tw = side && num ? iw - nw - 3 : iw, th = (side || !num ? ih * 0.75 : ih - nh) - club * 1.8;
+  const fit = fitName(p.name, tw, th), size = Math.min(fit.size * 0.98, ih * (side ? 0.34 : 0.18));
+  return `<div class="in" style="padding:${pad.toFixed(2)}mm;flex-direction:${side ? 'row' : 'column'}">
+    ${num ? `<div class="num" style="font-size:${numSize.toFixed(2)}mm;${side ? `width:${nw.toFixed(2)}mm` : ''}">${num}</div>` : ''}
+    <div class="txt" style="${side && num ? `text-align:left;margin-left:3mm;width:${tw.toFixed(2)}mm` : ''}"><div style="font-size:${size.toFixed(2)}mm;white-space:nowrap">${fit.lines.map(esc).join('<br>')}</div>
+    ${club ? `<div class="cl" style="font-size:${club.toFixed(2)}mm">${esc(p.club)}</div>` : ''}</div></div>`;
+}
+// Vorschau und Druck benutzen dieselben Seiten, sie können also nicht voneinander abweichen.
+function labelPages(preview) {
+  const l = labelLayout(), per = l.cols * l.rows, copies = Math.min(20, Math.max(1, int('lb-copies') || 1)), skip = Math.max(0, (int('lb-start') || 1) - 1);
+  if (skip >= per) throw new Error(`Ein Bogen hat nur ${per} Aufkleber`);
+  const clubs = $('lb-club').checked && app.contest.settings.clubsEnabled, frame = preview || $('lb-frame').checked;
+  const list = [...Array(skip).fill(null), ...byNumber(app.contest.participants.filter(p => !p.lost)).flatMap(p => Array(copies).fill(p))];
+  if (!list.some(Boolean)) throw new Error('Keine Teilnehmer am Start');
+  const pages = Array.from({ length: Math.ceil(list.length / per) }, (_, i) => Array.from({ length: per }, (_, k) => {
+    const p = list[i * per + k];
+    if (!p && !preview) return '';
+    return `<div class="lab${frame ? ' frame' : ''}" style="left:${(l.x + (k % l.cols) * (l.w + l.gx)).toFixed(2)}mm;top:${(l.y + Math.floor(k / l.cols) * (l.h + l.gy)).toFixed(2)}mm;width:${l.w}mm;height:${l.h}mm">${p ? labelHtml(p, l, clubs) : ''}</div>`;
+  }).join('')).map(html => `<div class="page">${html}</div>`);
+  return { pages, count: list.length - skip, layout: l, copies };
+}
+actions.labelPreview = () => {
+  $('lb-own').hidden = $('lb-format').value !== 'custom';
+  const box = $('lb-preview'), root = box.shadowRoot || box.attachShadow({ mode: 'open' });
+  try {
+    const { pages, count } = labelPages(true), scale = box.clientWidth / (210 * 96 / 25.4);
+    root.innerHTML = `<style>${LABEL_CSS} .page { position: absolute; transform: scale(${scale.toFixed(4)}); transform-origin: 0 0; }</style>${pages[0]}`;
+    box.style.height = `${box.clientWidth * 297 / 210}px`;
+    $('lb-info').textContent = `${plural(count, 'Aufkleber', 'Aufkleber')} auf ${plural(pages.length, 'Bogen', 'Bögen')}${pages.length > 1 ? ', hier der erste' : ''}`;
+    $('lb-print').disabled = false;
+  } catch (e) {
+    root.innerHTML = '';
+    box.style.height = '120px';
+    $('lb-info').textContent = e.message;
+    $('lb-print').disabled = true;
+  }
+};
+actions.printLabels = async () => {
+  const { pages, layout: { x, y, ...own }, copies } = labelPages(false), format = $('lb-format').value;
+  localStorage.setItem('labels', JSON.stringify({ format, copies, club: $('lb-club').checked, dx: signedMm('lb-dx'), dy: signedMm('lb-dy'), own: format === 'custom' ? own : savedLabels().own }));
+  await printDoc(`Aufkleber ${app.contest.name}`, () => pages.join(''), `@page { margin: 0; } ${LABEL_CSS}`);
 };
 
 // ── Urkunden ──

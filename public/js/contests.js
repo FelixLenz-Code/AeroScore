@@ -19,9 +19,40 @@ actions.contestMenu = id => {
   const c = listed(id);
   const item = (name, text, action, cls = '') => `<button class="option ${cls}" data-click="menuPick" data-action="${action}" data-arg="${id}">${icon(name)}<strong>${text}</strong></button>`;
   $('menu-title').textContent = c.name;
-  $('menu-body').innerHTML = item('qr-code', 'QR-Aushang drucken', 'printPoster') + item('history', 'Änderungsprotokoll', 'contestLog') + item('copy', 'Duplizieren', 'duplicateContest')
+  $('menu-body').innerHTML = item('qr-code', 'QR-Aushang drucken', 'printPoster') + item('users', 'Helfer einladen', 'helpers') + item('history', 'Änderungsprotokoll', 'contestLog') + item('copy', 'Duplizieren', 'duplicateContest')
     + item('download', 'Exportieren', 'exportContest') + (c.isOwner ? item('trash-2', 'Löschen', 'deleteContest', 'danger') : '');
   openDialog('dlg-menu');
+};
+// ── Helferzugang ──
+const helperUrl = (c, key) => `${app.config.baseUrl || location.origin}/#helfer/${c.id}/${key}`;
+actions.helpers = async id => {
+  const c = listed(id);
+  let { key } = await get(`/contests/${id}/helper`);
+  if (!key) ({ key } = await request('POST', `/contests/${id}/helper`));
+  app.helping = { c, key };
+  $('helper-title').textContent = `Helfer für ${c.name}`;
+  $('helper-qr').src = await qrImage(helperUrl(c, key), 480);
+  openDialog('dlg-helpers');
+};
+actions.copyHelper = async () => {
+  const url = helperUrl(app.helping.c, app.helping.key);
+  try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { await ask({ title: 'Link für Helfer', text: url }); }
+};
+actions.printHelper = () => {
+  const { c, key } = app.helping;
+  return printDoc(`Helferzugang ${c.name}`, async () => `<div class="poster"><h1>Helferzugang</h1><p class="when">${esc(c.name)}</p><img class="qr" src="${await qrImage(helperUrl(c, key), 640)}" alt="QR-Code">
+    <p class="call">Scannen, Namen eingeben, werten</p><p class="url">Nicht öffentlich aushängen. Wer den Code hat, kann Wertungen ändern.</p></div>`, POSTER_CSS);
+};
+actions.renewHelper = async () => {
+  if (!(await ask({ title: 'Neuen Code erzeugen?', text: 'Alle bisherigen Helfer werden abgemeldet und müssen den neuen Code scannen.', ok: 'Neuer Code', danger: true }))) return;
+  await request('POST', `/contests/${app.helping.c.id}/helper`);
+  await actions.helpers(app.helping.c.id);
+};
+actions.stopHelper = async () => {
+  if (!(await ask({ title: 'Helferzugang beenden?', text: 'Alle Helfer werden abgemeldet. Ihre Wertungen bleiben erhalten.', ok: 'Beenden', danger: true }))) return;
+  await request('DELETE', `/contests/${app.helping.c.id}/helper`);
+  closeDialog('dlg-helpers');
+  toast('Helferzugang beendet');
 };
 actions.menuPick = (id, el) => { closeDialog('dlg-menu'); return actions[el.dataset.action](id); };
 actions.exportContest = async id => saveJson(await get(`/contests/${id}/export`), `aeroscore-${fileSafe(listed(id).name)}-${fileStamp()}.json`);

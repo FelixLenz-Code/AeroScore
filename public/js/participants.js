@@ -1,4 +1,12 @@
 'use strict';
+actions.printMenu = () => {
+  if (!app.contest?.participants.length) throw new Error('Noch keine Teilnehmer');
+  const item = (name, text, hint, action) => `<button class="option" data-click="menuPick" data-action="${action}">${icon(name)}<span><strong>${text}</strong><span class="hint">${hint}</span></span></button>`;
+  $('menu-title').textContent = 'Drucken';
+  $('menu-body').innerHTML = item('printer', 'Startliste', 'Mit Feld für die Unterschrift', 'printStartList') + item('pencil', 'Wertungsbögen', 'Leere Tabellen, falls Strom oder Technik ausfallen', 'printSheets')
+    + item('tag', 'Aufkleber', 'Startnummer und Name für Modell und Sender', 'labels');
+  openDialog('dlg-menu');
+};
 const people = { selected: null, editing: null, dragging: null };
 seg('p-cat', CATEGORY, 'senior');
 seg('p-type', PLANE, 'sail');

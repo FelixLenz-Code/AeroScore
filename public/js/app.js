@@ -2,7 +2,7 @@
 // Start, Navigation und Anmeldung.
 const PAGES = {
   leaderboard: { title: 'Rangliste', render: () => renderBoard() },
-  entry: { title: 'Wertung', role: 'user', render: () => renderEntry() },
+  entry: { title: 'Wertung', role: 'user', helper: true, render: () => renderEntry() },
   participants: { title: 'Teilnehmer', role: 'user', render: () => renderParticipants() },
   contests: { title: 'Wettbewerbe', role: 'user', render: () => renderContests() },
   'admin-settings': { title: 'Einstellungen', role: 'admin', render: () => renderSettings() },
@@ -10,8 +10,13 @@ const PAGES = {
   users: { title: 'Benutzer', role: 'admin', render: () => renderUsers() },
   backups: { title: 'Backups', role: 'admin', render: () => renderBackups() },
 };
-const allowed = p => PAGES[p] && (PAGES[p].role || 'board') === (app.user?.role === 'admin' ? 'admin' : PAGES[p].role ? app.user?.role : 'board');
-const homePage = () => (app.user?.role === 'admin' ? 'users' : 'leaderboard');
+const allowed = p => {
+  const page = PAGES[p], role = app.user?.role;
+  if (!page) return false;
+  if (role === 'admin' || page.role === 'admin') return role === page.role;
+  return !page.role || role === page.role || (role === 'helper' && !!page.helper);
+};
+const homePage = () => ({ admin: 'users', helper: 'entry' }[app.user?.role] || 'leaderboard');
 
 function renderShell() {
   const tabs = app.user ? Object.keys(PAGES).filter(allowed) : [];
@@ -22,7 +27,7 @@ function renderShell() {
   $('account-btn').title = app.user ? `Angemeldet als ${app.user.username}` : '';
   for (const p of Object.keys(PAGES)) $('page-' + p).hidden = p !== app.page;
   const list = app.contests.filter(c => c.status !== 'archived' || c.id === app.contest?.id);
-  $('picker').hidden = !PAGES[app.page]?.render || ['contests', 'admin-settings', 'users', 'backups', 'log'].includes(app.page) || !list.length;
+  $('picker').hidden = !PAGES[app.page]?.render || ['contests', 'admin-settings', 'users', 'backups', 'log'].includes(app.page) || !list.length || app.user?.role === 'helper';
   $('picker').classList.toggle('narrow', app.page === 'entry');
   $('contest-select').innerHTML = (app.contest ? '' : '<option value="">Wettbewerb wählen</option>') + options([...list].reverse().map(c => [c.id, c.name]), app.contest?.id);
   const st = app.contest?.status;
@@ -144,8 +149,30 @@ async function start() {
   await go(page || homePage(), false);
   if (app.user?.role === 'user' && !app.contests.length && navigator.onLine) go('contests', false);
 }
+// ── Helfer ──
+let invite = null;
+actions.helperLogin = async () => {
+  const [, cid, key] = invite;
+  try { await setUser(await request('POST', `/contests/${cid}/helper-auth`, { key, name: $('hl-name').value.trim() })); } catch (e) { $('hl-error').textContent = e.message; return; }
+  localStorage.setItem('helperName', $('hl-name').value.trim());
+  closeDialog('dlg-helper');
+  location.replace('/#entry');
+  await start();
+  connectLive();
+  sync();
+};
 (async () => {
   await restoreSession();
+  if (/^#helfer\/\d+\/\w+$/.test(location.hash) && !['user', 'admin'].includes(app.user?.role)) {
+    invite = location.hash.slice(1).split('/');
+    await setUser(null);
+    $('hl-name').value = localStorage.getItem('helperName') || '';
+    openDialog('dlg-helper');
+    $('dlg-helper').addEventListener('cancel', e => e.preventDefault());
+    window.addEventListener('online', () => { renderOffline(); sync(); });
+    window.addEventListener('offline', renderOffline);
+    return;
+  }
   // Besucher ohne Link zu einem bestimmten Wettbewerb wählen ihn auf der Übersichtsseite.
   if (!app.user && !/^#leaderboard\/\d+/.test(location.hash)) { location.replace('/welcome'); return; }
   await start();

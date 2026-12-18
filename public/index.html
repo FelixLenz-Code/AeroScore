@@ -164,7 +164,7 @@
     <h1>Teilnehmer</h1>
     <div class="row">
       <button class="btn" data-click="shuffle" id="p-shuffle"><svg class="icon"><use href="/icons.svg#shuffle"/></svg><span class="lbl">Nummern mischen</span></button>
-      <button class="btn" data-click="printStartList"><svg class="icon"><use href="/icons.svg#printer"/></svg><span class="lbl">Startliste</span></button>
+      <button class="btn" data-click="printMenu"><svg class="icon"><use href="/icons.svg#printer"/></svg><span class="lbl">Drucken</span></button>
       <button class="btn" data-click="exportParticipants"><svg class="icon"><use href="/icons.svg#download"/></svg><span class="lbl">Export</span></button>
       <label class="btn"><svg class="icon"><use href="/icons.svg#upload"/></svg><span class="lbl">Import</span><input type="file" accept=".json" data-change="importParticipants"></label>
     </div>
@@ -380,6 +380,51 @@
   <div class="dlg-head"><h2 id="menu-title"></h2></div>
   <div class="dlg-body options" id="menu-body"></div>
   <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button></div>
+</dialog>
+
+<dialog id="dlg-helpers" aria-labelledby="helper-title">
+  <div class="dlg-head"><h2 id="helper-title"></h2></div>
+  <div class="dlg-body stack">
+    <p>Helfer scannen diesen Code mit dem Handy, geben ihren Namen ein und können sofort werten. Ein Konto brauchen sie nicht.</p>
+    <img id="helper-qr" alt="QR-Code für Helfer" class="helper-qr">
+    <p class="hint">Helfer dürfen Wertungen eintragen, ändern und löschen, sonst nichts. Alles steht mit ihrem Namen im Änderungsprotokoll.</p>
+    <div class="row"><button class="btn" data-click="copyHelper">Link kopieren</button><button class="btn" data-click="printHelper">Drucken</button></div>
+    <div class="row"><button class="btn sm" data-click="renewHelper">Neuer Code</button><button class="btn sm danger" data-click="stopHelper">Zugang beenden</button></div>
+  </div>
+  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button></div>
+</dialog>
+
+<dialog id="dlg-helper" aria-labelledby="hl-title">
+  <div class="dlg-head"><h2 id="hl-title">Als Helfer werten</h2></div>
+  <div class="dlg-body stack">
+    <label class="field"><span>Dein Name</span><input type="text" id="hl-name" maxlength="40" autocomplete="name" data-enter="helperLogin"><span class="hint">Steht im Protokoll neben deinen Wertungen</span></label>
+    <div class="error" id="hl-error" role="alert"></div>
+  </div>
+  <div class="dlg-foot"><button class="btn primary" data-click="helperLogin">Loslegen</button></div>
+</dialog>
+
+<dialog id="dlg-labels" class="xwide" aria-labelledby="lb-title">
+  <div class="dlg-head"><h2 id="lb-title">Aufkleber drucken</h2></div>
+  <div class="dlg-body label-cols">
+    <div class="stack">
+      <label class="field"><span>Format auf A4</span><select id="lb-format" data-change="labelPreview"></select></label>
+      <div class="grid2 tight" id="lb-own"></div>
+      <div class="grid2 tight">
+        <label class="field"><span>Je Teilnehmer</span><input type="number" id="lb-copies" min="1" max="20" inputmode="numeric" data-input="labelPreview"></label>
+        <label class="field"><span>Beginnen bei Aufkleber</span><input type="number" id="lb-start" min="1" inputmode="numeric" data-input="labelPreview"></label>
+      </div>
+      <label class="check" id="lb-club-row"><input type="checkbox" id="lb-club" data-change="labelPreview">Verein mit aufdrucken</label>
+      <details><summary>Sitzt der Druck schief?</summary><div class="stack" style="margin-top:12px">
+        <label class="check"><input type="checkbox" id="lb-frame"><span>Rahmen mitdrucken<span class="hint">Auf normales Papier drucken und gegen den Etikettenbogen halten</span></span></label>
+        <div class="grid2 tight">
+          <label class="field"><span>Nach rechts (mm)</span><input type="text" id="lb-dx" data-input="labelPreview"></label>
+          <label class="field"><span>Nach unten (mm)</span><input type="text" id="lb-dy" data-input="labelPreview"></label>
+        </div></div></details>
+      <p class="note">Im Druckfenster „Tatsächliche Größe“ oder 100 % wählen, nicht „An Seite anpassen“.</p>
+    </div>
+    <div><div id="lb-preview" class="label-preview" aria-hidden="true"></div><p class="hint" id="lb-info" style="margin-top:8px" role="status"></p></div>
+  </div>
+  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button><button class="btn primary" data-click="printLabels" id="lb-print">Drucken</button></div>
 </dialog>
 
 <dialog id="dlg-log" class="wide" aria-labelledby="log-title">

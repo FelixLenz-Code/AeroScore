@@ -1,5 +1,6 @@
 'use strict';
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
 const multer = require('multer');
@@ -69,7 +70,9 @@ const requireRole = (...roles) => wrap((req, res, next) => {
 const requireAdmin = requireRole('admin');
 
 const isMember = (c, user) => !!user && (c.ownerId === user.userId || c.sharedWith.includes(user.userId));
-const canRead = (c, req, user) => !c.viewerPassword || isMember(c, user) || user?.role === 'admin'
+// Helfer dürfen in genau einem Wettbewerb werten, solange ihr Code gültig ist.
+const isHelper = (c, user) => user?.role === 'helper' && user.contestId === c.id && !!c.helperKey && user.helperKey === auth.sha256(c.helperKey);
+const canRead = (c, req, user) => !c.viewerPassword || isHelper(c, user) || isMember(c, user) || user?.role === 'admin'
   || auth.checkViewerToken(c, req.get('x-viewer-token'));
 
 const loadContest = wrap((req, res, next) => {
@@ -81,6 +84,14 @@ const loadContest = wrap((req, res, next) => {
 });
 const requireMember = [requireRole(), loadContest, wrap((req, res, next) => {
   if (!isMember(req.contest, req.user)) throw fail(403, 'Kein Zugriff auf diesen Wettbewerb');
+  if (req.method !== 'GET') req.before = structuredClone(req.contest);
+  next();
+})];
+const requireScorer = [requireRole(), loadContest, wrap((req, res, next) => {
+  if (!isMember(req.contest, req.user) && !isHelper(req.contest, req.user)) {
+    if (req.user.role === 'helper') throw fail(401, 'Der Helferzugang wurde beendet');
+    throw fail(403, 'Kein Zugriff auf diesen Wettbewerb');
+  }
   if (req.method !== 'GET') req.before = structuredClone(req.contest);
   next();
 })];
@@ -215,8 +226,9 @@ app.post('/api/auth/login', loginLimiter, wrap(async (req, res) => {
 }));
 app.post('/api/auth/logout', (req, res) => { auth.destroySession(req); res.json({ ok: true }); });
 app.get('/api/auth/me', (req, res) => {
-  const user = auth.getSession(req);
-  res.json(user ? { loggedIn: true, ...user } : { loggedIn: false });
+  const { helperKey, ...user } = auth.getSession(req) || {};
+  if (user.role === 'helper' && !store.readDb().contests.some(c => isHelper(c, { ...user, helperKey }))) return res.json({ loggedIn: false });
+  res.json({ loggedIn: !!user.role, ...user });
 });
 
 // ── Benutzer ──────────────────────────────────────────────────
@@ -388,13 +400,13 @@ function addContest(db, user, data) {
   return c;
 }
 // Passwort und Benutzerlisten verlassen den Server nur über eigene, geschützte Abfragen.
-function publicContest({ viewerPassword, sharedWith, ownerId, _nextId, clientId, ...c }, user) {
+function publicContest({ viewerPassword, helperKey, sharedWith, ownerId, _nextId, clientId, ...c }, user) {
   return { ...c, hasViewerPassword: !!viewerPassword, isOwner: ownerId === user?.userId };
 }
 // Was Besucher sehen: ohne Passwort nur gekürzte Namen, im Spannungsmodus keine Ergebnisse.
 function visitorContest(contest, user) {
   const c = publicContest(contest, user);
-  if (isMember(contest, user) || user?.role === 'admin') return c;
+  if (isMember(contest, user) || isHelper(contest, user) || user?.role === 'admin') return c;
   if (!contest.viewerPassword) {
     const names = shortNames(c.participants);
     c.participants = c.participants.map(p => ({ ...p, name: names.get(p.id) }));
@@ -418,6 +430,10 @@ app.get('/api/contests', (req, res) => {
   const user = auth.getSession(req);
   let list = store.readDb().contests;
   if (user?.role === 'user') list = list.filter(c => isMember(c, user));
+  if (user?.role === 'helper') {
+    list = list.filter(c => isHelper(c, user));
+    if (!list.length) return res.status(401).json({ error: 'Der Helferzugang wurde beendet' });
+  }
   if (!user) list = list.filter(c => c.status !== 'archived');
   res.json(list.map(c => ({
     id: c.id, name: c.name, status: c.status, createdAt: c.createdAt, date: c.date, location: c.location,
@@ -450,6 +466,7 @@ app.post('/api/contests/import', wrap((req, res) => {
 
 app.get('/api/contests/:cid', loadContest, wrap((req, res) => {
   const user = auth.getSession(req);
+  if (user?.role === 'helper' && !isHelper(req.contest, user)) throw fail(401, 'Der Helferzugang wurde beendet');
   if (!canRead(req.contest, req, user)) throw fail(401, 'Passwort erforderlich', { needsViewerAuth: true });
   res.json(visitorContest(req.contest, user));
 }));
@@ -462,6 +479,26 @@ app.post('/api/contests/:cid/viewer-auth', viewerLimiter, loadContest, wrap((req
 }));
 // Für den QR-Aushang, auf dem das Passwort im Klartext steht.
 app.get('/api/contests/:cid/viewer-password', requireMember, (req, res) => res.json({ password: req.contest.viewerPassword }));
+
+// Helferzugang: ein Code je Wettbewerb. Ein neuer Code oder das Abschalten beendet alle bestehenden Zugänge.
+app.get('/api/contests/:cid/helper', requireMember, (req, res) => res.json({ key: req.contest.helperKey || '' }));
+app.post('/api/contests/:cid/helper', requireMember, wrap((req, res) => {
+  req.contest.helperKey = crypto.randomBytes(16).toString('hex');
+  commit(req, 'contests', 'helper.on', 'Neuer Helfercode');
+  res.json({ key: req.contest.helperKey });
+}));
+app.delete('/api/contests/:cid/helper', requireMember, wrap((req, res) => {
+  delete req.contest.helperKey;
+  commit(req, 'contests', 'helper.off', 'Helferzugang beendet');
+  res.json({ ok: true });
+}));
+app.post('/api/contests/:cid/helper-auth', viewerLimiter, loadContest, wrap((req, res) => {
+  const { helperKey, id } = req.contest, name = V.text(req.body.name, 40);
+  if (!helperKey || !auth.safeEqual(V.text(req.body.key, 64), helperKey)) throw fail(401, 'Dieser Helfercode gilt nicht mehr. Bitte einen neuen geben lassen.');
+  if (!name) throw fail(400, 'Bitte deinen Namen eingeben');
+  const helper = { cid: id, name, key: auth.sha256(helperKey) };
+  res.json({ token: auth.createSession(null, { helper }), role: 'helper', username: `${name} (Helfer)`, userId: `helfer:${id}:${name}` });
+}));
 
 app.put('/api/contests/:cid', requireMember, wrap((req, res) => {
   const { contest: c, db, body } = req;
@@ -585,7 +622,7 @@ function checkEntry(c, e, id) {
     throw fail(409, `${pilot.name} hat bereits einen Eintrag in dieser Disziplin`);
   }
 }
-app.post('/api/contests/:cid/entries', requireMember, wrap((req, res) => {
+app.post('/api/contests/:cid/entries', requireScorer, wrap((req, res) => {
   const c = req.contest, e = V.entry(req.body, c.settings);
   const known = e.clientId && c.entries.find(x => x.clientId === e.clientId);
   if (known) return res.json({ ...known, contestStatus: c.status });
@@ -599,14 +636,14 @@ app.post('/api/contests/:cid/entries', requireMember, wrap((req, res) => {
   c.entries.push({ id, ...e });
   saveEntries(req, res, id, 'entry.add');
 }));
-app.put('/api/contests/:cid/entries/:id', requireMember, wrap((req, res) => {
+app.put('/api/contests/:cid/entries/:id', requireScorer, wrap((req, res) => {
   const c = req.contest, i = findIn(c.entries, req.params.id, 'Eintrag'), id = c.entries[i].id;
   const e = V.entry({ ...req.body, discipline: S.discOf(c.entries[i]) }, c.settings, c.entries[i]);
   checkEntry(c, e, id);
   c.entries[i] = { id, ...e };
   saveEntries(req, res, id, 'entry.edit');
 }));
-app.delete('/api/contests/:cid/entries/:id', requireMember, wrap((req, res) => {
+app.delete('/api/contests/:cid/entries/:id', requireScorer, wrap((req, res) => {
   req.contest.entries.splice(findIn(req.contest.entries, req.params.id, 'Eintrag'), 1);
   saveEntries(req, res, null, 'entry.delete');
 }));
@@ -616,9 +653,11 @@ app.get('/api/log', requireAdmin, (req, res) => res.json(history.system().revers
 app.get('/api/contests/:cid/log', requireMember, (req, res) => {
   res.json(history.forContest(req.contest.id).reverse().slice(0, 500).map(r => ({ ...r, canUndo: !!r.changes && !history.revert(req.contest, r.changes).problem })));
 });
-app.post('/api/contests/:cid/log/:id/undo', requireMember, wrap((req, res) => {
+app.post('/api/contests/:cid/log/:id/undo', requireScorer, wrap((req, res) => {
   const rec = history.forContest(req.contest.id).find(r => r.id === req.params.id);
   if (!rec) throw fail(404, 'Vorgang nicht gefunden');
+  // Helfer nehmen nur eigene Wertungen zurück.
+  if (req.user.role === 'helper' && !(rec.user === req.user.username && rec.action.startsWith('entry.'))) throw fail(403, 'Das darf nur die Wettbewerbsleitung');
   const { contest, problem } = history.revert(req.contest, rec.changes);
   if (problem) throw fail(409, problem);
   if (contest.name !== req.contest.name) assertNameFree(req.db, contest.name, contest.id);
