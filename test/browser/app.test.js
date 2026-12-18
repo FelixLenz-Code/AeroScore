@@ -38,14 +38,14 @@ async function device(options = {}) {
     until: (fn, arg) => page.waitForFunction(fn, arg),
     shot: async (name, opts) => { if (process.env.SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, ...opts }); },
     login: async (user, password) => {
-      await page.goto(URL + '/welcome');
-      await ui.click('showLogin');
+      await page.goto(URL + '/');
+      await ui.click('account');
       await page.fill('#login-user', user);
       await page.fill('#login-pass', password);
       await page.press('#login-pass', 'Enter');
-      await page.waitForURL('**/#*');
-      await ui.until(() => app.page);
+      await ui.until(() => app.user && app.page === 'home' && !document.getElementById('dlg-login').open);
     },
+    open: async (id, tab) => { await ui.go('home'); await ui.click('enter', id); await ui.until(() => app.contest && app.page !== 'home'); if (tab) await ui.go(tab); },
     entries: n => ui.until(x => app.contest.entries.length === x, n),
     pilot: id => page.selectOption('#entry-pilot', String(id)),
   };
@@ -72,8 +72,10 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await p.fill('#password', 'geheim123');
     await p.fill('#password2', 'geheim123');
     await a.click('create');
-    await p.waitForURL('**/welcome');
+    await p.waitForSelector('#page-home:not([hidden])');
     await a.login('admin', 'geheim123');
+    assert.equal(await p.locator('#home-new:visible').count(), 1, 'der Administrator kann auch Wettbewerbe anlegen');
+    await a.go('users');
     await p.waitForSelector('#update :text("AeroScore 99.0.0 ist verfügbar")');
     await a.shot('update');
     await a.click('skipUpdate');
@@ -92,12 +94,11 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await a.shot('systemprotokoll');
     await a.click('account');
     await a.click('confirmYes');
-    await p.waitForURL('**/welcome');
+    await a.until(() => !app.user && app.page === 'home');
   });
 
   await t.test('Wettbewerb anlegen, Passwort ist voreingestellt', async () => {
     await a.login('anna', 'passwort1');
-    await p.waitForSelector('#page-contests:not([hidden])');
     await a.click('openWizard');
     await a.click('wizMode');
     password = await p.inputValue('#wiz-password');
@@ -121,25 +122,24 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     }
     await a.click('wizNext');
     await a.toast(/angelegt/);
+    await p.waitForSelector('#over-code:not(:empty)');
+    assert.equal(await p.textContent('#over-code'), password);
+    await a.shot('uebersicht-vorher');
     cid = await p.evaluate(() => app.contest.id);
     ids = await p.evaluate(() => byNumber(app.contest.participants).map(x => x.id));
     assert.equal(ids.length, 3);
   });
 
   await t.test('Startnummern per Ziehen ordnen und zurücknehmen', async () => {
+    await a.go('participants');
     const from = await p.locator('.grip').nth(2).boundingBox(), to = await p.locator('.grip').nth(0).boundingBox();
     await p.mouse.move(from.x + 9, from.y + 9);
     await p.mouse.down();
     await p.mouse.move(to.x + 9, to.y - 8, { steps: 5 });
     await p.mouse.up();
     await a.until(() => app.contest.participants.find(x => x.name === 'Jana Vogt').number === 1);
-    await a.go('contests');
-    await a.click('contestMenu');
-    await a.shot('menue');
-    await a.click('menuPick', cid).catch(() => {});
-    await p.keyboard.press('Escape');
-    await a.click('contestMenu');
-    await p.click('#menu-body [data-action=contestLog]');
+    await a.go('overview');
+    await a.click('contestLog');
     await a.click('undoLog');
     await p.waitForSelector('#dlg-confirm[open]');
     await a.shot('rueckfrage');
@@ -160,7 +160,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
 
   await t.test('Werten: Vorschlag, Enter, Rückfrage, Rückgängig, Doppelklick', async () => {
     await b.login('anna', 'passwort1');
-    await b.go('entry');
+    await b.open(cid, 'entry');
     await b.click('entryDisc', 'limbo');
     await b.click('entryPick', 'limbo:100');
     await a.go('entry');
@@ -275,7 +275,8 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await p.check('#ep-lost');
     await a.click('saveParticipant');
     await a.until(() => app.contest.participants.some(x => x.lost));
-    await a.go('leaderboard');
+    await a.go('overview');
+    await a.shot('uebersicht-laeuft');
     await a.click('openBeamer');
     await p.waitForSelector('#beamer-qr img');
     await b.click('entryDisc', 'precision');
@@ -294,7 +295,10 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
   });
 
   await t.test('Urkunden, Ergebnisbild und Ausdrucke', async () => {
+    await a.go('leaderboard');
     await a.shot('rangliste');
+    await a.go('overview');
+    await a.shot('uebersicht-fertig');
     await a.click('certificates');
     await a.shot('urkunden-dialog');
     const printed = async (name, act) => {
@@ -310,24 +314,36 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     const certs = await printed('urkunde', () => a.click('printCerts'));
     assert.match(certs, /1\. Platz/);
     assert.match(certs, /<b onclick=alert\(2\)>Max<\/b>/);
-    await printed('druck-rangliste', () => a.click('printBoard'));
+    await printed('druck-rangliste', () => a.click('printRanks'));
+    await a.go('leaderboard');
     await a.click('openPilot');
     const [image] = await Promise.all([p.waitForEvent('download'), a.click('sharePilot')]);
     assert.match(image.suggestedFilename(), /\.png$/);
     await p.locator('#dlg-pilot [data-click=closeDialog]').click();
-    await a.go('contests');
-    await a.click('contestMenu');
-    assert.match(await printed('aushang', () => p.click('#menu-body [data-action=printPoster]')), new RegExp(password));
+    await a.go('overview');
+    assert.match(await printed('aushang', () => a.click('printPoster')), new RegExp(password));
   });
 
   await t.test('Besucher: QR-Code öffnet ohne Eintippen, öffentlich mit gekürzten Namen', async () => {
     const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
     const typed = await device(phone);
-    await typed.page.goto(URL + '/welcome');
-    await typed.click('open');
-    await typed.page.fill('#pw', 'falsch');
-    await typed.page.press('#pw', 'Enter');
-    await typed.until(() => document.getElementById('pw-error').textContent);
+    await typed.page.goto(URL + '/');
+    await typed.shot('start-handy');
+    await typed.click('enter', cid);
+    await typed.page.fill('#viewer-pass', 'falsch');
+    await typed.click('viewerLogin');
+    await typed.until(() => document.getElementById('viewer-error').textContent);
+    await typed.page.fill('#viewer-pass', password.toUpperCase());
+    await typed.click('viewerLogin');
+    await typed.page.waitForSelector('.board tbody tr');
+    await typed.go('home');
+    await typed.page.evaluate(() => localStorage.clear());
+    await typed.page.fill('#code', 'gibtsnicht');
+    await typed.page.press('#code', 'Enter');
+    await typed.until(() => document.getElementById('code-error').textContent);
+    await typed.page.fill('#code', password);
+    await typed.page.press('#code', 'Enter');
+    await typed.page.waitForSelector('#page-leaderboard:not([hidden]) .board tbody tr');
     const qr = await device(phone);
     await qr.page.goto(`${URL}/#leaderboard/${cid}/${password}`);
     await qr.page.waitForSelector('.board tbody tr');
@@ -335,11 +351,15 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     assert.ok(await qr.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'kein seitliches Scrollen');
     await qr.shot('handy');
 
-    await a.click('editContest');
+    await a.go('settings');
     await a.until(() => document.getElementById('cs-fanfareStyle')?.options.length > 2);
     assert.equal(await p.inputValue('#cs-password'), password);
     await p.click('[data-seg=cs-access] label:nth-child(2)');
-    await a.shot('bearbeiten');
+    await a.shot('einstellungen', { fullPage: true });
+    await a.go('overview');
+    await p.waitForSelector('#dlg-confirm[open]');
+    await p.locator('#dlg-confirm [data-click=closeDialog]').click();
+    assert.equal(await p.evaluate(() => app.page), 'settings', 'ungespeicherte Änderungen gehen nicht verloren');
     await a.click('saveContest');
     await a.toast(/gespeichert/);
     const open = await device(phone);
@@ -352,7 +372,7 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
   });
 
   await t.test('Wertungsbögen und Aufkleber', async () => {
-    await a.go('participants');
+    await a.go('overview');
     const open = async (name, act) => {
       const [w] = await Promise.all([a.context.waitForEvent('page'), act()]);
       await w.waitForFunction(() => document.body?.children.length);
@@ -364,11 +384,9 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
       await w.close();
       return out;
     };
-    await a.click('printMenu');
-    const sheets = (await open('bogen', () => p.click('[data-action=printSheets]'))).text;
+    const sheets = (await open('bogen', () => a.click('printSheets'))).text;
     assert.match(sheets, /2\. Durchgang[\s\S]*Punktrichter[\s\S]*Punktetabellen[\s\S]*Zusammenrechnen[\s\S]*× Faktor[\s\S]*Vereinswertung/);
-    await a.click('printMenu');
-    await p.click('[data-action=labels]');
+    await a.click('labels');
     assert.equal(await p.inputValue('#lb-format'), '70x36');
     await p.fill('#lb-copies', '10');
     assert.match(await p.textContent('#lb-info'), /30 Aufkleber auf 2 Bögen/);
@@ -397,10 +415,9 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     await p.evaluate(async () => {
       const c = await request('POST', '/contests', { name: 'Freunde', settings: { disciplines: ['ff'], clubsEnabled: true, clubAverage: true, clubs: ['MFC Adler', 'FMC Talwind'], ffMinTeamSize: 3, ffMissingPilotPenalty: 40 } });
       for (const [i, name] of ['Jana Vogt', 'Tim Berger', 'Karl Hoffmann', 'Mira Seidel'].entries()) await request('POST', `/contests/${c.id}/participants`, { name, number: i + 1, youth: i === 1, club: i % 2 ? 'FMC Talwind' : 'MFC Adler' });
-      await loadContests(); await openContest(c.id); render();
+      await loadContests(); await enterContest(c.id, 'overview');
     });
-    await a.click('printMenu');
-    const [w] = await Promise.all([a.context.waitForEvent('page'), p.click('[data-action=printSheets]')]);
+    const [w] = await Promise.all([a.context.waitForEvent('page'), a.click('printSheets')]);
     await w.waitForFunction(() => document.querySelectorAll('.sheet').length === 3);
     const text = (await w.textContent('body')).replace(/\s+/g, ' ');
     assert.match(text, /400 \+ 100 \+ 50 − 95 \+ 70 = 525/);
@@ -408,17 +425,15 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     assert.doesNotMatch(text, /× Faktor|Punktetabellen/);
     if (process.env.SHOTS) { await w.waitForTimeout(300); await w.pdf({ path: `${SHOTS}/ff.pdf`, preferCSSPageSize: true }); }
     await w.close();
-    await p.evaluate(async id => { await openContest(id); render(); }, back);
+    await p.evaluate(async id => { await enterContest(id, 'overview'); }, back);
   });
 
   await t.test('Helfer werten per QR-Code ohne Konto', async () => {
     await p.evaluate(async id => { await request('PUT', `/contests/${id}`, { status: 'active', settings: { rounds: 3 } }); await refresh(); }, cid);
-    await a.go('contests');
-    await a.click('contestMenu', cid);
-    await p.click('[data-action=helpers]');
-    await p.waitForSelector('#dlg-helpers[open]');
+    await a.click('showLink', 'helper');
+    await p.waitForSelector('#dlg-link[open]');
     await a.shot('helfer-einladen');
-    const url = await p.evaluate(() => helperUrl(app.helping.c, app.helping.key));
+    const url = await p.evaluate(() => linkUrl(app.link));
     const h = await device({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await h.page.goto(url);
     await h.page.fill('#hl-name', 'Uli');
@@ -437,9 +452,43 @@ test('Ein ganzer Wettkampftag', { timeout: 180000 }, async t => {
     assert.equal(await h.page.locator('#tabs button').count(), 2);
     await h.page.reload();
     await h.entries(n + 1);
-    await a.click('stopHelper');
+    await a.click('stopLink');
     await a.click('confirmYes');
     await h.page.waitForSelector('#dlg-confirm[open] :text("Helferzugang beendet")');
+  });
+
+  await t.test('Beamer-Rechner ohne Anmeldung', async () => {
+    await a.click('showLink', 'beamer');
+    await p.waitForSelector('#dlg-link[open]');
+    await a.shot('beamer-link');
+    const url = await p.evaluate(() => linkUrl(app.link));
+    await p.locator('#dlg-link [data-click=closeDialog]').click();
+    const s = await device();
+    await s.page.goto(url);
+    await s.page.waitForSelector('#page-screen:not([hidden])');
+    assert.ok(!s.page.url().includes(url.split('/').pop()));
+    await s.shot('beamer-start');
+    await s.click('openBeamer');
+    await s.page.waitForSelector('.beamer .board tbody tr');
+    assert.match(await s.page.textContent('.beamer'), /Jana Vogt/);
+    await s.page.keyboard.press('Escape');
+    await s.page.reload();
+    await s.page.waitForSelector('#page-screen:not([hidden])');
+  });
+
+  await t.test('Zurück-Taste und alte QR-Codes', async () => {
+    const v = await device();
+    await v.page.goto(URL + '/welcome');
+    await v.page.waitForSelector('#page-home:not([hidden])');
+    await v.click('enter', cid);
+    await v.page.waitForSelector('#page-leaderboard:not([hidden])');
+    await v.page.goBack();
+    await v.page.waitForSelector('#page-home:not([hidden])');
+    await v.page.goForward();
+    await v.page.waitForSelector('#page-leaderboard:not([hidden])');
+    await a.go('entry');
+    await p.reload();
+    await a.until(() => app.page === 'entry' && app.contest);
   });
 
   await t.test('Spannungsmodus für Besucher', async () => {

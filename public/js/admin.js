@@ -122,7 +122,7 @@ actions.saveUser = async () => {
   if (!username) throw new Error('Bitte einen Benutzernamen eingeben');
   await request('PUT', '/users/' + u.id, { username, password });
   closeDialog('dlg-user');
-  if (password && u.id === app.user.userId) { await setUser(null); location.href = '/welcome'; return; }
+  if (password && u.id === app.user.userId) { await setUser(null); reload(); return; }
   await renderUsers();
   toast(password ? 'Gespeichert, der Benutzer muss sich neu anmelden' : 'Benutzer gespeichert');
 };
@@ -167,5 +167,5 @@ actions.restoreBackup = async (_, el) => {
   const { info } = await uploadFile('/restore', 'backup', file);
   await setUser(null);
   await ask({ title: 'Backup eingespielt', text: `${plural(info.contestCount, 'Wettbewerb', 'Wettbewerbe')} und ${info.userCount} Benutzer.${info.skipped ? ` ${info.skipped} unbrauchbare Datensätze wurden ausgelassen.` : ''} Bitte neu anmelden.`, ok: 'Zur Anmeldung' });
-  location.href = '/welcome';
+  reload();
 };

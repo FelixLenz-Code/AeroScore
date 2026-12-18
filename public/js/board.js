@@ -57,12 +57,7 @@ function renderBoard() {
   $('board-view').querySelector('[value=clubs]').disabled = !c?.settings.clubsEnabled;
   $('board-print').disabled = !c || !!c.veiled;
   $('board-beamer').disabled = !c;
-  $('board-certs').hidden = app.user?.role !== 'user' || !c?.entries.length;
   $('order-card').hidden = !c || c.status !== 'active' || !c.participants.some(p => !p.lost);
-  if (!c) {
-    el.innerHTML = `<div class="empty">Kein Wettbewerb ausgewählt<br>${app.user ? '<button class="btn" data-click="go" data-arg="contests">Zu den Wettbewerben</button>' : '<a class="btn" href="/welcome">Zur Übersicht</a>'}</div>`;
-    return;
-  }
   if (!viewPeople().length) { el.innerHTML = `<p class="empty">${app.view === 'youth' ? 'Keine Teilnehmer in der Jugendwertung' : 'Noch keine Teilnehmer'}</p>`; return renderOrder(); }
   if (c.veiled) {
     el.innerHTML = '<div class="empty"><h2>Es bleibt spannend</h2><p>Die Rangliste wird nach dem letzten Flug aufgedeckt.</p></div>';
@@ -101,6 +96,9 @@ function orderRows() {
     ${x.pos === 0 ? '<span class="tag warn">Jetzt dran</span>' : x.pos === 1 ? '<span class="tag">Danach</span>' : ''}<span class="muted num">${x.done ? 'fertig' : `${x.runs} von ${need}`}</span></div>`).join('');
 }
 function renderOrder() {
+  const open = $('order-card').hidden ? [] : startOrder().rows.filter(r => !r.done);
+  $('now').innerHTML = nowStrip(...open).replace(/^<div class="now">|<\/div>$/g, '');
+  $('now').hidden = !open.length;
   if ($('order-card').hidden) return;
   $('order-card').querySelector('h2').textContent = `Startreihenfolge ${DISC[startOrder().disc]}`;
   $('order').innerHTML = orderRows();

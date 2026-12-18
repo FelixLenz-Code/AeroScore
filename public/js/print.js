@@ -78,14 +78,14 @@ async function qrImage(text, size) {
   new QRCode(box, { text, width: size, height: size, correctLevel: QRCode.CorrectLevel.M });
   return box.querySelector('canvas').toDataURL('image/png');
 }
-actions.printPoster = id => {
-  const c = listed(id);
+actions.printPoster = () => {
+  const c = app.contest;
   return printDoc(`Aushang ${c.name}`, async () => {
     const pw = c.hasViewerPassword ? await get(`/contests/${c.id}/viewer-password`) : null, qr = await qrImage(visitorUrl(c, pw?.password), 640);
     return `<div class="poster">${app.config.hasLogo ? `<img class="logo" src="${location.origin}/api/config/logo" alt="">` : ''}
       <h1>${esc(c.name)}</h1><p class="when">${esc([dateText(c.date), c.location].filter(Boolean).join(', '))}</p>
-      <img class="qr" src="${qr}" alt="QR-Code"><p class="call">Rangliste live auf dem Handy</p><p class="url">${esc((app.config.baseUrl || location.origin).replace(/^https?:\/\//, ''))}/welcome</p>
-      ${pw?.password ? `<p class="pw">Passwort <b>${esc(pw.password)}</b></p>` : ''}</div>`;
+      <img class="qr" src="${qr}" alt="QR-Code"><p class="call">Rangliste live auf dem Handy</p><p class="url">${esc((app.config.baseUrl || location.origin).replace(/^https?:\/\//, ''))}</p>
+      ${pw?.password ? `<p class="pw">Code <b>${esc(pw.password)}</b></p>` : ''}</div>`;
   }, POSTER_CSS);
 };
 
@@ -308,11 +308,12 @@ actions.printLabels = async () => {
 };
 
 // ── Urkunden ──
+actions.certView = (_, el) => { app.view = el.value; actions.certificates(); };
 actions.certificates = () => {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('certs')) || {}; } catch { /* dann eben leer */ }
-  const kind = { all: 'Gesamtwertung', youth: 'Jugendwertung', clubs: 'Vereinswertung' }[app.view];
-  $('cert-info').textContent = `${kind}${isOpen() ? '. Achtung, der Wettbewerb läuft noch, das ist ein Zwischenstand.' : ''}`;
+  $('cert-view').innerHTML = options([['all', 'Gesamtwertung'], ['youth', 'Jugendwertung'], ...(app.contest.settings.clubsEnabled ? [['clubs', 'Vereinswertung']] : [])], app.view);
+  $('cert-info').textContent = `${isOpen() ? 'Achtung, der Wettbewerb läuft noch, das ist ein Zwischenstand.' : ''}`;
   seg('cert-who', [['3', 'Plätze 1 bis 3'], ['all', app.view === 'clubs' ? 'Alle Vereine' : 'Alle Teilnehmer']], '3');
   $('cert-sign1').value = saved.sign1 ?? 'Wettbewerbsleitung';
   $('cert-sign2').value = saved.sign2 ?? '1. Vorsitz';

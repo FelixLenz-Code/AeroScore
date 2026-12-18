@@ -3,7 +3,7 @@
 const LOG_TEXT = {
   'contest.add': 'Wettbewerb angelegt', 'contest.edit': 'Wettbewerb geändert', 'contest.delete': 'Wettbewerb gelöscht', 'participant.add': 'Teilnehmer hinzugefügt', 'participant.edit': 'Teilnehmer geändert',
   'participant.delete': 'Teilnehmer gelöscht', numbers: 'Startnummern geändert', 'entry.add': 'Wertung eingetragen', 'entry.edit': 'Wertung geändert', 'entry.delete': 'Wertung gelöscht', undo: 'Rückgängig gemacht',
-  'access.add': 'Zugriff gegeben', 'access.delete': 'Zugriff entzogen', 'helper.on': 'Helferzugang', 'helper.off': 'Helferzugang', 'user.add': 'Benutzer angelegt', 'user.edit': 'Benutzer geändert', 'user.password': 'Passwort geändert', 'user.delete': 'Benutzer gelöscht',
+  'access.add': 'Zugriff gegeben', 'access.delete': 'Zugriff entzogen', 'helper.on': 'Helferzugang', 'helper.off': 'Helferzugang', 'beamer.on': 'Beamer-Zugang', 'beamer.off': 'Beamer-Zugang', 'user.add': 'Benutzer angelegt', 'user.edit': 'Benutzer geändert', 'user.password': 'Passwort geändert', 'user.delete': 'Benutzer gelöscht',
   config: 'Einstellungen gespeichert', 'backup.download': 'Backup heruntergeladen', 'backup.restore': 'Backup eingespielt', reset: 'Alle Wettbewerbe gelöscht',
 };
 const FIELD_TEXT = {
@@ -42,7 +42,8 @@ const logRow = (rec, undo) => {
     <span class="hint" style="display:block">${new Date(rec.t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'medium' })}, ${esc(rec.user)}</span></span>
     ${undo && rec.canUndo ? `<button class="btn sm" data-click="undoLog" data-arg="${rec.id}">Rückgängig</button>` : ''}</div>`;
 };
-actions.contestLog = async id => {
+actions.contestLog = async () => {
+  const { id } = app.contest;
   const [log, contest] = await Promise.all([get(`/contests/${id}/log`), get('/contests/' + id)]);
   app.logContest = contest;
   app.logRecords = log;
@@ -56,7 +57,7 @@ actions.undoLog = async id => {
   await request('POST', `/contests/${cid}/log/${id}/undo`);
   await loadContests();
   await refresh();
-  await actions.contestLog(cid);
+  await actions.contestLog();
   toast('Rückgängig gemacht');
 };
 async function renderSystemLog() {

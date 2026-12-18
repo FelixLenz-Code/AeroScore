@@ -20,14 +20,14 @@ function baseFields(p, c) {
     <div class="grid2"><label class="field"><span>Datum</span><input type="text" id="${p}-date" maxlength="40" value="${esc(c.date)}" placeholder="12.07.2027"></label>
     <label class="field"><span>Ort</span><input type="text" id="${p}-location" maxlength="100" value="${esc(c.location)}"></label></div>
     <div class="field"><span>Wer darf die Rangliste sehen?</span><div class="seg" data-seg="${p}-access"></div>
-      <div id="${p}-password-box"><input type="text" id="${p}-password" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Passwort für Besucher" style="margin-top:8px"${c.password === null ? ' placeholder="unverändert"' : ''} value="${esc(c.password || '')}">
-      <span class="hint" style="display:block;margin-top:4px">Steht auf dem QR-Aushang. Wer den Code scannt, muss es nicht eintippen.</span></div>
+      <div id="${p}-password-box"><input type="text" id="${p}-password" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code für Besucher" style="margin-top:8px"${c.password === null ? ' placeholder="unverändert"' : ''} value="${esc(c.password || '')}">
+      <span class="hint" style="display:block;margin-top:4px">Steht auf dem QR-Aushang. Wer dort scannt, muss ihn nicht eintippen.</span></div>
       <span class="hint" id="${p}-public-hint" style="display:block;margin-top:8px">Jeder kann die Rangliste öffnen. Namen erscheinen dort gekürzt, zum Beispiel „Tim B.“.</span></div>`;
 }
 // password: aktuelles Passwort, '' für öffentlich, null wenn es gerade nicht abrufbar ist
 function showBase(p, c) {
   $(p + '-base').innerHTML = baseFields(p, c);
-  seg(p + '-access', [['password', 'Nur mit Passwort'], ['public', 'Alle, Namen gekürzt']], c.password === '' ? 'public' : 'password');
+  seg(p + '-access', [['password', 'Nur mit Code'], ['public', 'Alle, Namen gekürzt']], c.password === '' ? 'public' : 'password');
   $$(`[data-seg="${p}-access"] input`).forEach(i => { i.dataset.change = 'accessKind'; i.dataset.arg = p; });
   actions.accessKind(p);
 }
@@ -40,7 +40,7 @@ actions.accessKind = p => {
 function readPassword(p) {
   if (segValue(p + '-access') === 'public') return '';
   const pw = $(p + '-password').value.trim();
-  if (!pw && !$(p + '-password').placeholder) { $(p + '-password').focus(); throw new Error('Bitte ein Passwort für Besucher eingeben'); }
+  if (!pw && !$(p + '-password').placeholder) { $(p + '-password').focus(); throw new Error('Bitte einen Code für Besucher eingeben'); }
   return pw || undefined;
 }
 

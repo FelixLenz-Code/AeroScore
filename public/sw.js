@@ -1,8 +1,8 @@
 // Macht die App offline nutzbar. Zwei Speicher: Programmdateien und zuletzt gesehene Wettbewerbe.
 const APP = 'aeroscore-app', DATA = 'aeroscore-data';
 const FILES = [
-  '/index.html', '/welcome.html', '/css/app.css', '/icons.svg', '/qrcode.min.js', '/manifest.json', '/app-icon',
-  ...['theme', 'scoring', 'privacy', 'core', 'data', 'rules', 'contests', 'participants', 'entry', 'board', 'print', 'beamer', 'log', 'admin', 'app', 'welcome'].map(f => `/js/${f}.js`),
+  '/index.html', '/css/app.css', '/icons.svg', '/qrcode.min.js', '/manifest.json', '/app-icon',
+  ...['theme', 'scoring', 'privacy', 'core', 'data', 'rules', 'contests', 'overview', 'participants', 'entry', 'board', 'print', 'beamer', 'log', 'admin', 'app'].map(f => `/js/${f}.js`),
   '/fonts/fonts.css', ...['barlow-400', 'barlow-500', 'barlow-600', 'barlow-condensed-600', 'barlow-condensed-700'].map(f => `/fonts/${f}.woff2`),
 ];
 // Nur diese Abfragen werden für die Offline-Ansicht aufgehoben. Backups, Benutzer und Passwörter nie.
@@ -37,8 +37,7 @@ self.addEventListener('fetch', e => {
   // Audio lädt der Browser in Teilen, das verträgt sich nicht mit dem Zwischenspeicher.
   if (/\.(mp3|ogg|wav)$/.test(url.pathname)) return;
   if (e.request.mode === 'navigate') {
-    const page = { '/': '/index.html', '/welcome': '/welcome.html' }[url.pathname];
-    if (page) e.respondWith(fetch(e.request).catch(() => caches.match(page)));
+    if (url.pathname === '/') e.respondWith(fetch(e.request).catch(() => caches.match('/index.html')));
     return;
   }
   if (FILES.includes(url.pathname)) e.respondWith(networkFirst(e.request, APP));

@@ -3,85 +3,110 @@
 const STATUS_TEXT = { active: 'Läuft', finished: 'Abgeschlossen', archived: 'Archiviert' };
 const STATUS_CLASS = { active: 'ok', finished: '', archived: '' };
 
-function renderContests() {
-  $('contest-list').innerHTML = [...app.contests].reverse().map(c => {
-    const meta = [dateText(c.date), c.location, c._offline ? 'wartet auf Übertragung' : `${plural(c.participantCount, 'Teilnehmer', 'Teilnehmer')}, ${plural(c.entryCount, 'Eintrag', 'Einträge')}`].filter(Boolean);
-    return `<div class="contest${c.id === app.contest?.id ? ' is-active' : ''}" data-click="useContest" data-arg="${c.id}">
-      <div class="grow"><div class="name">${esc(c.name)}</div><div class="hint">${esc(meta.join(' · '))}</div></div>
-      <span class="tag ${STATUS_CLASS[c.status]}">${STATUS_TEXT[c.status]}</span>
-      <div class="acts">${c._offline ? iconBtn('trash-2', 'Verwerfen', 'discardOffline', c.id)
-        : `<button class="btn sm" data-click="editContest" data-arg="${c.id}">Bearbeiten</button><button class="btn sm" data-click="contestMenu" data-arg="${c.id}">Mehr</button>`}</div></div>`;
-  }).join('') || `<div class="empty" style="display:block">Noch keine Wettbewerbe<br><button class="btn primary" data-click="openWizard">Ersten Wettbewerb anlegen</button></div>`;
+const isLeader = () => ['user', 'admin'].includes(app.user?.role);
+const current = () => app.contest;
+
+// ── Startseite ──
+function renderHome() {
+  const lead = isLeader(), cfg = app.config;
+  $('home-logo').hidden = lead || !cfg.hasLogo;
+  if (!lead && cfg.hasLogo) $('home-logo').src = '/api/config/logo';
+  $('home-title').textContent = lead ? 'Meine Wettbewerbe' : 'Modellflug-Wettbewerbe';
+  $('home-new').hidden = !lead;
+  $('home-message').textContent = lead ? '' : cfg.welcomeMessage || '';
+  $('home-news').innerHTML = lead ? '' : (cfg.announcements || []).map(a => `<div class="note pre ${{ warning: 'accent', success: 'ok' }[a.type] || ''}">${esc(a.text)}</div>`).join('');
+  $('code-label').textContent = lead ? 'Anderen Wettbewerb ansehen: Code vom Aushang' : 'Code vom Aushang';
+  const order = { active: 0, finished: 1, archived: 2 };
+  $('contest-list').innerHTML = [...app.contests].reverse().sort((a, b) => order[a.status] - order[b.status]).map(c => {
+    const counts = c._offline ? 'wartet auf Übertragung' : plural(c.participantCount, 'Teilnehmer', 'Teilnehmer') + (lead ? `, ${plural(c.entryCount, 'Eintrag', 'Einträge')}` : '');
+    return `<div class="contest" data-click="enter" data-arg="${c.id}"><div class="grow"><button class="name link" data-click="enter" data-arg="${c.id}">${esc(c.name)}</button>
+      <div class="hint">${esc([dateText(c.date), c.location, counts].filter(Boolean).join(' · '))}</div></div>
+      ${!lead && c.hasViewerPassword ? `<span class="muted" title="Mit Code geschützt">${icon('lock')}</span>` : ''}${c.access === 'member' ? '<span class="tag">Geteilt</span>' : ''}<span class="tag ${STATUS_CLASS[c.status]}">${STATUS_TEXT[c.status]}</span>
+      ${c._offline ? iconBtn('trash-2', 'Verwerfen', 'discardOffline', c.id) : `<span class="muted go-icon">${icon('arrow-right')}</span>`}</div>`;
+  }).join('') || `<div class="empty">${lead ? 'Noch keine Wettbewerbe<br><button class="btn primary" data-click="openWizard">Ersten Wettbewerb anlegen</button>' : 'Zurzeit gibt es keine Wettbewerbe'}</div>`;
 }
-const listed = id => app.contests.find(c => c.id === Number(id));
-actions.useContest = async id => { await openContest(Number(id)); resetEntry(); form.disc = null; go(isOpen() ? 'entry' : 'leaderboard'); };
-actions.contestMenu = id => {
-  const c = listed(id);
-  const item = (name, text, action, cls = '') => `<button class="option ${cls}" data-click="menuPick" data-action="${action}" data-arg="${id}">${icon(name)}<strong>${text}</strong></button>`;
-  $('menu-title').textContent = c.name;
-  $('menu-body').innerHTML = item('qr-code', 'QR-Aushang drucken', 'printPoster') + item('users', 'Helfer einladen', 'helpers') + item('history', 'Änderungsprotokoll', 'contestLog') + item('copy', 'Duplizieren', 'duplicateContest')
-    + item('download', 'Exportieren', 'exportContest') + (c.isOwner ? item('trash-2', 'Löschen', 'deleteContest', 'danger') : '');
-  openDialog('dlg-menu');
+$('code-form').addEventListener('submit', e => e.preventDefault());
+actions.openCode = async () => {
+  $('code-error').textContent = '';
+  if (!$('code').value.trim()) return $('code').focus();
+  let hit;
+  try { hit = await request('POST', '/code', { code: $('code').value.trim() }); } catch (e) { $('code-error').textContent = e.message; $('code').select(); return; }
+  localStorage.setItem('viewer_' + hit.id, hit.token);
+  $('code').value = '';
+  await enterContest(hit.id);
 };
-// ── Helferzugang ──
-const helperUrl = (c, key) => `${app.config.baseUrl || location.origin}/#helfer/${c.id}/${key}`;
-actions.helpers = async id => {
-  const c = listed(id);
-  let { key } = await get(`/contests/${id}/helper`);
-  if (!key) ({ key } = await request('POST', `/contests/${id}/helper`));
-  app.helping = { c, key };
-  $('helper-title').textContent = `Helfer für ${c.name}`;
-  $('helper-qr').src = await qrImage(helperUrl(c, key), 480);
-  openDialog('dlg-helpers');
+actions.enter = id => enterContest(Number(id));
+
+// ── Links für Helfer und Beamer ──
+const LINK_TEXT = {
+  helper: { title: 'Helfer einladen', text: 'Helfer scannen diesen Code mit dem Handy, geben ihren Namen ein und können sofort werten. Ein Konto brauchen sie nicht.',
+    hint: 'Helfer dürfen Wertungen eintragen, ändern und löschen, sonst nichts. Alles steht mit ihrem Namen im Änderungsprotokoll.', stop: 'Alle Helfer werden abgemeldet. Ihre Wertungen bleiben erhalten.' },
+  beamer: { title: 'Beamer verbinden', text: 'Öffne diesen Link auf dem Rechner am Beamer. Eine Anmeldung ist dort nicht nötig.',
+    hint: 'Der Link zeigt nur die Rangliste mit vollen Namen und kann nichts ändern. Im Spannungsmodus bleibt sie auch hier verdeckt.', stop: 'Verbundene Beamer zeigen den Wettbewerb dann nicht mehr an.' },
 };
-actions.copyHelper = async () => {
-  const url = helperUrl(app.helping.c, app.helping.key);
-  try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { await ask({ title: 'Link für Helfer', text: url }); }
+const linkUrl = ({ c, kind, key }) => `${app.config.baseUrl || location.origin}/#${kind === 'helper' ? 'helfer' : 'beamer'}/${c.id}/${key}`;
+actions.showLink = async kind => {
+  const c = current(), path = `${contestPath()}/link/${kind}`;
+  let { key } = await get(path);
+  if (!key) ({ key } = await request('POST', path));
+  app.link = { c, kind, key };
+  const t = LINK_TEXT[kind];
+  $('link-title').textContent = t.title;
+  $('link-text').textContent = t.text;
+  $('link-hint').textContent = t.hint;
+  $('link-print').hidden = kind !== 'helper';
+  $('link-qr').src = await qrImage(linkUrl(app.link), 480);
+  openDialog('dlg-link');
 };
-actions.printHelper = () => {
-  const { c, key } = app.helping;
-  return printDoc(`Helferzugang ${c.name}`, async () => `<div class="poster"><h1>Helferzugang</h1><p class="when">${esc(c.name)}</p><img class="qr" src="${await qrImage(helperUrl(c, key), 640)}" alt="QR-Code">
+async function copyText(text, title) {
+  try { await navigator.clipboard.writeText(text); toast('Link kopiert'); } catch { await ask({ title, text }); }
+}
+actions.copyLink = () => copyText(linkUrl(app.link), 'Link zum Kopieren');
+actions.copyVisitorLink = async () => copyText(visitorUrl(current(), (await visitorCode()) || ''), 'Link für Besucher');
+actions.printLink = () => {
+  const { c } = app.link;
+  return printDoc(`Helferzugang ${c.name}`, async () => `<div class="poster"><h1>Helferzugang</h1><p class="when">${esc(c.name)}</p><img class="qr" src="${await qrImage(linkUrl(app.link), 640)}" alt="QR-Code">
     <p class="call">Scannen, Namen eingeben, werten</p><p class="url">Nicht öffentlich aushängen. Wer den Code hat, kann Wertungen ändern.</p></div>`, POSTER_CSS);
 };
-actions.renewHelper = async () => {
-  if (!(await ask({ title: 'Neuen Code erzeugen?', text: 'Alle bisherigen Helfer werden abgemeldet und müssen den neuen Code scannen.', ok: 'Neuer Code', danger: true }))) return;
-  await request('POST', `/contests/${app.helping.c.id}/helper`);
-  await actions.helpers(app.helping.c.id);
+actions.renewLink = async () => {
+  if (!(await ask({ title: 'Neuen Link erzeugen?', text: 'Der bisherige Link gilt dann nicht mehr. ' + LINK_TEXT[app.link.kind].stop, ok: 'Neuer Link', danger: true }))) return;
+  await request('POST', `${contestPath()}/link/${app.link.kind}`);
+  await actions.showLink(app.link.kind);
 };
-actions.stopHelper = async () => {
-  if (!(await ask({ title: 'Helferzugang beenden?', text: 'Alle Helfer werden abgemeldet. Ihre Wertungen bleiben erhalten.', ok: 'Beenden', danger: true }))) return;
-  await request('DELETE', `/contests/${app.helping.c.id}/helper`);
-  closeDialog('dlg-helpers');
-  toast('Helferzugang beendet');
+actions.stopLink = async () => {
+  if (!(await ask({ title: 'Zugang beenden?', text: LINK_TEXT[app.link.kind].stop, ok: 'Beenden', danger: true }))) return;
+  await request('DELETE', `${contestPath()}/link/${app.link.kind}`);
+  closeDialog('dlg-link');
+  toast('Zugang beendet');
 };
-actions.menuPick = (id, el) => { closeDialog('dlg-menu'); return actions[el.dataset.action](id); };
-actions.exportContest = async id => saveJson(await get(`/contests/${id}/export`), `aeroscore-${fileSafe(listed(id).name)}-${fileStamp()}.json`);
-actions.duplicateContest = async id => {
-  const name = await ask({ title: 'Wettbewerb duplizieren', text: 'Einstellungen und Teilnehmer werden übernommen, Wertungen nicht. Für Besucher wird ein neues Passwort vergeben.', ok: 'Duplizieren', input: 'Kopie von ' + listed(id).name });
+const visitorCode = async () => (app.contest.hasViewerPassword ? (await get(contestPath() + '/viewer-password').catch(() => ({}))).password : '');
+
+// ── Kopieren und Löschen ──
+actions.exportContest = async () => saveJson(await get(contestPath() + '/export'), `aeroscore-${fileSafe(current().name)}-${fileStamp()}.json`);
+actions.duplicateContest = async () => {
+  const name = await ask({ title: 'Wettbewerb duplizieren', text: 'Einstellungen und Teilnehmer werden übernommen, Wertungen nicht. Für Besucher wird ein neuer Code vergeben.', ok: 'Duplizieren', input: 'Kopie von ' + current().name });
   if (!name) return;
-  await request('POST', `/contests/${id}/duplicate`, { name });
+  const c = await request('POST', contestPath() + '/duplicate', { name });
   await loadContests();
-  render();
+  await enterContest(c.id, 'overview');
   toast('Wettbewerb dupliziert');
 };
-async function afterRemoval(id) {
-  if (app.contest?.id === Number(id)) { app.contest = app.base = null; localStorage.removeItem('contest'); }
+actions.deleteContest = async () => {
+  const c = current();
+  if (!(await ask({ title: `„${c.name}“ löschen?`, text: `${plural(c.participants.length, 'Teilnehmer', 'Teilnehmer')} und ${plural(c.entries.length, 'Eintrag', 'Einträge')} gehen endgültig verloren.`, ok: 'Löschen', danger: true }))) return;
+  await request('DELETE', contestPath());
+  app.csDirty = false;
+  await go('home');
   await loadContests();
-  if (!app.contest) await openDefault();
   render();
-}
-actions.deleteContest = async id => {
-  const c = listed(id);
-  if (!(await ask({ title: `„${c.name}“ löschen?`, text: `${plural(c.participantCount, 'Teilnehmer', 'Teilnehmer')} und ${plural(c.entryCount, 'Eintrag', 'Einträge')} gehen endgültig verloren.`, ok: 'Löschen', danger: true }))) return;
-  await request('DELETE', '/contests/' + id);
-  await afterRemoval(id);
   toast('Wettbewerb gelöscht');
 };
 actions.discardOffline = async id => {
   if (!(await ask({ title: 'Wettbewerb verwerfen?', text: 'Er wurde noch nicht übertragen. Alle zugehörigen Eingaben gehen verloren.', ok: 'Verwerfen', danger: true }))) return;
   saveQueue(loadQueue().filter(op => op.contestId !== Number(id)));
   renderOffline();
-  await afterRemoval(id);
+  await loadContests();
+  render();
 };
 
 // ── Anlegen ──
@@ -127,14 +152,12 @@ actions.wizNext = async () => {
     viewerPassword: readPassword('wiz'), settings: readRules('wiz'),
   });
   for (const [i, p] of wiz.participants.entries()) await mutate('POST', `/contests/${c.id}/participants`, { ...p, number: i + 1 });
-  await showNew(c.id, 'participants', 'Wettbewerb angelegt');
+  await showNew(c.id, 'overview', 'Wettbewerb angelegt');
 };
 async function showNew(id, page, text) {
   closeDialog('dlg-wizard');
   await loadContests();
-  await openContest(id);
-  resetEntry();
-  go(page);
+  await enterContest(id, page);
   toast(text);
 }
 actions.wizImport = async (_, el) => {
@@ -147,7 +170,7 @@ actions.wizImport = async (_, el) => {
   });
   if (!name) return;
   const c = await request('POST', '/contests/import', { name, data });
-  await showNew(c.id, 'leaderboard', c.skipped ? `Importiert, ${plural(c.skipped, 'unbrauchbarer Datensatz', 'unbrauchbare Datensätze')} ausgelassen` : 'Wettbewerb importiert');
+  await showNew(c.id, 'overview', c.skipped ? `Importiert, ${plural(c.skipped, 'unbrauchbarer Datensatz', 'unbrauchbare Datensätze')} ausgelassen` : 'Wettbewerb importiert');
 };
 function wizClubs() {
   const on = chosenDiscs('wiz').includes('ff') || $('wiz-clubsEnabled')?.checked, clubs = ruleState.wiz.clubs;
@@ -176,21 +199,27 @@ actions.wizImportP = async (_, el) => {
   toast(plural(list.length, 'Teilnehmer übernommen', 'Teilnehmer übernommen'));
 };
 
-// ── Bearbeiten ──
-actions.editContest = async id => {
-  const [c, pw] = await Promise.all([get('/contests/' + id), get(`/contests/${id}/viewer-password`).catch(() => ({ password: null }))]);
+// ── Einstellungen des Wettbewerbs ──
+// Das Formular wird beim Betreten der Seite gefüllt. Änderungen anderer Geräte überschreiben es nicht.
+async function renderContestSettings() {
+  if (app.editing?.id === app.contest.id) return;
+  const c = app.contest;
   app.editing = c;
-  showBase('cs', { ...c, password: pw.password });
+  app.csDirty = false;
+  showBase('cs', { ...c, password: c.hasViewerPassword ? (await visitorCode()) ?? null : '' });
   seg('cs-status', Object.entries(STATUS_TEXT), c.status);
   renderDiscs('cs', c.settings, c.entries);
-  $('cs-share').hidden = !c.isOwner;
-  openDialog('dlg-contest');
-  $('dlg-contest').querySelector('.dlg-body').scrollTop = 0;
+  $('cs-share').hidden = $('cs-delete').hidden = c.access !== 'owner';
   await renderRules('cs', c.settings);
-  if (c.isOwner) await renderAccess();
-};
+  if (c.access === 'owner') await renderAccess();
+}
+for (const type of ['input', 'change', 'click']) {
+  $('page-settings').addEventListener(type, e => {
+    if (type === 'click' ? e.target.closest('#cs-rules [data-click]:not([data-click=previewSound])') : !e.target.closest('#cs-share')) app.csDirty = true;
+  });
+}
 async function renderAccess() {
-  const [access, users] = await Promise.all([get(`/contests/${app.editing.id}/access`), get('/users/list')]);
+  const [access, users] = await Promise.all([get(contestPath() + '/access'), get('/users/list')]);
   const taken = [access.ownerId, ...access.sharedWith.map(u => u.id)];
   const free = users.filter(u => !taken.includes(u.id));
   $('cs-shared').innerHTML = access.sharedWith.map(u => `<div><span class="name grow">${esc(u.username)}</span>${iconBtn('x', 'Zugriff entziehen', 'revokeAccess', u.id)}</div>`).join('');
@@ -199,23 +228,22 @@ async function renderAccess() {
 }
 actions.grantAccess = async () => {
   if (!$('cs-user').value) return;
-  await request('POST', `/contests/${app.editing.id}/access`, { userId: Number($('cs-user').value) });
+  await request('POST', contestPath() + '/access', { userId: Number($('cs-user').value) });
   await renderAccess();
 };
-actions.revokeAccess = async uid => { await request('DELETE', `/contests/${app.editing.id}/access/${uid}`); await renderAccess(); };
+actions.revokeAccess = async uid => { await request('DELETE', `${contestPath()}/access/${uid}`); await renderAccess(); };
 actions.saveContest = async () => {
-  const id = app.editing.id;
   checkDiscs('cs');
   const body = {
     name: $('cs-name').value.trim() || app.editing.name, date: $('cs-date').value.trim(), location: $('cs-location').value.trim(),
-    settings: readRules('cs'), clubRenames: ruleState.cs.renames,
+    settings: readRules('cs'), clubRenames: ruleState.cs.renames, viewerPassword: readPassword('cs'),
   };
-  // Nur mitschicken, wenn geändert: sonst überschreibt ein offener Dialog den Abschluss durch ein anderes Gerät.
+  // Nur mitschicken, wenn geändert: sonst überschreibt ein offenes Formular den Abschluss durch ein anderes Gerät.
   if (segValue('cs-status') !== app.editing.status) body.status = segValue('cs-status');
-  body.viewerPassword = readPassword('cs');
-  const res = await mutate('PUT', '/contests/' + id, body);
-  closeDialog('dlg-contest');
+  const res = await mutate('PUT', contestPath(), body);
+  app.editing = null;
+  app.csDirty = false;
   await loadContests();
   await refresh();
-  toast('Wettbewerb gespeichert', false, id === app.contest?.id ? res.logId : null);
+  toast('Einstellungen gespeichert', false, res.logId);
 };

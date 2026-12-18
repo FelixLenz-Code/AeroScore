@@ -37,21 +37,33 @@ sudo journalctl -u aeroscore -f       # Protokoll mitlesen
 
 Entfernen: `sudo systemctl disable --now aeroscore`, danach `/opt/aeroscore`, `/etc/aeroscore.env` und `/etc/systemd/system/aeroscore.service` löschen. Die Daten unter `/var/lib/aeroscore` bleiben, bis du sie selbst löschst.
 
-## Erste Schritte
+## So ist AeroScore aufgebaut
 
-1. Als Administrator anmelden und unter **Benutzer** ein Konto für die Wettbewerbsleitung anlegen. Der Administrator richtet nur das System ein und legt selbst keine Wettbewerbe an.
-2. Mit dem neuen Konto anmelden und einen Wettbewerb anlegen.
-3. Teilnehmer eintragen, Startnummern ordnen oder auslosen, Startliste drucken.
-4. Unter **Wertung** die Ergebnisse eintragen. Nach der letzten Wertung schließt der Wettbewerb von selbst ab.
+Alles dreht sich um den Wettbewerb. Auf der **Startseite** stehen die eigenen und die geteilten Wettbewerbe, ein Klick öffnet einen davon mit fünf Reitern:
 
-| Rolle | Darf |
+| Reiter | Inhalt |
 |---|---|
-| Administrator | Benutzer, Einstellungen und Backups verwalten |
-| Benutzer | Eigene Wettbewerbe anlegen und löschen, geteilte Wettbewerbe bearbeiten |
-| Helfer | In einem Wettbewerb werten, ohne Konto |
-| Besucher | Ranglisten ansehen |
+| Übersicht | Was gerade ansteht, alle Ausdrucke, Zugänge für Besucher, Helfer und Beamer, letzte Änderungen |
+| Wertung | Ergebnisse eintragen |
+| Teilnehmer | Piloten, Startnummern, Import und Export |
+| Rangliste | Gesamt-, Jugend- und Vereinswertung |
+| Einstellungen | Disziplinen, Regeln, Freigabe für andere Benutzer |
 
-Neue Wettbewerbe sind mit einem automatisch vergebenen Passwort geschützt. Es steht auf dem QR-Aushang, und wer den Code scannt, muss nichts eintippen. Macht man einen Wettbewerb öffentlich, sehen Besucher nur Vorname und Initial, zum Beispiel „Tim B.“. Bei gleichen Kürzeln kommen weitere Buchstaben oder die Startnummer dazu.
+![Übersicht](Screenshots/Uebersicht.png)
+
+Benutzer, Backups und Protokoll liegen getrennt davon unter **Verwaltung** und sind dem Administrator vorbehalten. Wettbewerbe leiten kann er mit demselben Konto.
+
+| Wer | Zugang | Darf |
+|---|---|---|
+| Administrator | Konto | Alles wie ein Benutzer, dazu die Verwaltung |
+| Benutzer | Konto | Eigene Wettbewerbe leiten, geteilte bearbeiten |
+| Helfer | QR-Code und Name | In einem Wettbewerb werten |
+| Beamer | Link | Rangliste und Siegerehrung zeigen |
+| Besucher | QR-Code oder Code vom Aushang | Rangliste ansehen |
+
+Jeder sieht nur Wettbewerbe, die ihm gehören oder mit ihm geteilt sind, auch der Administrator.
+
+Neue Wettbewerbe sind mit einem automatisch vergebenen Code geschützt. Besucher finden sie auf der Startseite und öffnen sie mit dem Code vom Aushang, wer den QR-Code scannt, muss nichts eintippen. Macht man einen Wettbewerb öffentlich, sehen Besucher nur Vorname und Initial, zum Beispiel „Tim B.“. Bei gleichen Kürzeln kommen weitere Buchstaben oder die Startnummer dazu.
 
 ## Disziplinen und Punkte
 
@@ -67,17 +79,15 @@ Der schlechteste Durchgang lässt sich je Disziplin streichen. Das gilt, sobald 
 
 ![Wertung eintragen](Screenshots/Wertung.png)
 
-Mehrere Geräte können gleichzeitig werten. Trägt ein anderes Gerät denselben Durchgang ein, fragt die App nach. Jede Änderung steht mit Zeit und Benutzer im **Änderungsprotokoll** (Wettbewerbe, „Mehr“) und lässt sich dort zurücknehmen, solange sie nicht durch eine spätere überholt ist.
+Mehrere Geräte können gleichzeitig werten. Trägt ein anderes Gerät denselben Durchgang ein, fragt die App nach. Jede Änderung steht mit Zeit und Benutzer im **Änderungsprotokoll** (Übersicht, „Letzte Änderungen“) und lässt sich dort zurücknehmen, solange sie nicht durch eine spätere überholt ist.
 
-**Helfer** brauchen kein Konto: Unter „Mehr“, „Helfer einladen“ erscheint ein QR-Code. Wer ihn scannt und seinen Namen eingibt, kann in diesem einen Wettbewerb werten. Der Zugang lässt sich jederzeit beenden.
+**Helfer** brauchen kein Konto: In der Übersicht unter „Zugänge“ gibt es einen QR-Code. Wer ihn scannt und seinen Namen eingibt, kann in diesem einen Wettbewerb werten. Der Zugang lässt sich jederzeit beenden.
 
-Bei den Teilnehmern gibt es neben der Startliste auch **Wertungsbögen** für den Fall, dass Strom oder Technik ausfallen: leere Tabellen je Disziplin, Punktetabellen und Rechenblätter für Gesamt- und Vereinswertung. Außerdem druckt man dort und **Aufkleber** mit Startnummer und Name mit Vorschau für gängige A4-Bögen (Standard 70 × 36 mm) oder eigene Maße.
-
-**Urkunden** für die Plätze 1 bis 3 oder für alle druckt man aus der Rangliste, getrennt nach Gesamt-, Jugend- und Vereinswertung.
+**Ausdrucke** liegen alle in der Übersicht: Startliste, QR-Aushang, Rangliste und Urkunden, dazu Aufkleber mit Startnummer und Name (mit Vorschau für gängige A4-Bögen, Standard 70 × 36 mm) und Wertungsbögen mit Punktetabellen und Rechenblättern, falls Strom oder Technik ausfallen.
 
 ## Auf Beamer und Handy
 
-Die Vollbildansicht zeigt Rangliste, Startreihenfolge und einen QR-Code für Besucher. Ist der Wettbewerb beendet, folgt die Siegerehrung mit Musik. Im Spannungsmodus bleibt die Rangliste im letzten Durchgang verdeckt. Besucher bekommen die Ergebnisse dann auch nicht vom Server geschickt, bis der letzte Pilot geflogen ist.
+Der Rechner am Beamer braucht keine Anmeldung: „Anderen Rechner verbinden“ in der Übersicht liefert einen Link dafür. Die Vollbildansicht zeigt Rangliste, Startreihenfolge und einen QR-Code für Besucher. Ist der Wettbewerb beendet, folgt die Siegerehrung mit Musik. Im Spannungsmodus bleibt die Rangliste im letzten Durchgang verdeckt. Besucher bekommen die Ergebnisse dann auch nicht vom Server geschickt, bis der letzte Pilot geflogen ist.
 
 ![Vollbild](Screenshots/Vollbild.png)
 
@@ -142,7 +152,7 @@ In `/etc/aeroscore.env`, danach `sudo systemctl restart aeroscore`:
 
 ## Backups
 
-Unter **Backups** lädt der Administrator eine ZIP-Datei mit allen Daten herunter und spielt sie dort oder bei der Einrichtung eines neuen Servers wieder ein. Auch Backups aus Version 1 werden angenommen. Punkte werden dabei neu berechnet, einzelne alte Ergebnisse können sich durch die korrigierten Regeln ändern.
+Unter **Verwaltung, Backups** lädt der Administrator eine ZIP-Datei mit allen Daten herunter und spielt sie dort oder bei der Einrichtung eines neuen Servers wieder ein. Auch Backups aus Version 1 werden angenommen. Punkte werden dabei neu berechnet, einzelne alte Ergebnisse können sich durch die korrigierten Regeln ändern.
 
 Mit [rclone](https://rclone.org/) sichert AeroScore Änderungen alle fünf Minuten in einen Cloud-Speicher:
 

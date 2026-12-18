@@ -69,12 +69,16 @@ const requireRole = (...roles) => wrap((req, res, next) => {
   next();
 });
 const requireAdmin = requireRole('admin');
+const requireLeader = requireRole('admin', 'user');
 
 const isMember = (c, user) => !!user && (c.ownerId === user.userId || c.sharedWith.includes(user.userId));
-// Helfer dürfen in genau einem Wettbewerb werten, solange ihr Code gültig ist.
-const isHelper = (c, user) => user?.role === 'helper' && user.contestId === c.id && !!c.helperKey && user.helperKey === auth.sha256(c.helperKey);
-const canRead = (c, req, user) => !c.viewerPassword || isHelper(c, user) || isMember(c, user) || user?.role === 'admin'
-  || auth.checkViewerToken(c, req.get('x-viewer-token'));
+// Gäste mit eigenem Link: Helfer dürfen in einem Wettbewerb werten, der Beamer darf ihn zeigen.
+const LINKS = { helper: 'helperKey', beamer: 'beamerKey' };
+const isGuest = (c, user, kind) => user?.role === kind && user.contestId === c.id && !!c[LINKS[kind]] && user.linkKey === auth.sha256(c[LINKS[kind]]);
+const accessOf = (c, user) => (user && c.ownerId === user.userId ? 'owner' : isMember(c, user) ? 'member' : isGuest(c, user, 'helper') ? 'helper' : isGuest(c, user, 'beamer') ? 'beamer' : 'visitor');
+const linkEnded = () => fail(401, 'Dieser Zugang wurde beendet');
+const assertLink = (c, user) => { if (LINKS[user?.role] && !isGuest(c, user, user.role)) throw linkEnded(); };
+const canRead = (c, req, user) => !c.viewerPassword || accessOf(c, user) !== 'visitor' || auth.checkViewerToken(c, req.get('x-viewer-token'));
 
 const loadContest = wrap((req, res, next) => {
   req.db = store.readDb();
@@ -89,10 +93,8 @@ const requireMember = [requireRole(), loadContest, wrap((req, res, next) => {
   next();
 })];
 const requireScorer = [requireRole(), loadContest, wrap((req, res, next) => {
-  if (!isMember(req.contest, req.user) && !isHelper(req.contest, req.user)) {
-    if (req.user.role === 'helper') throw fail(401, 'Der Helferzugang wurde beendet');
-    throw fail(403, 'Kein Zugriff auf diesen Wettbewerb');
-  }
+  assertLink(req.contest, req.user);
+  if (!isMember(req.contest, req.user) && !isGuest(req.contest, req.user, 'helper')) throw fail(403, 'Kein Zugriff auf diesen Wettbewerb');
   if (req.method !== 'GET') req.before = structuredClone(req.contest);
   next();
 })];
@@ -122,7 +124,7 @@ app.get('/api/events', (req, res) => {
 // ── Seiten ────────────────────────────────────────────────────
 app.get('/', (req, res, next) => (store.isFirstSetup() ? res.redirect('/setup') : next()));
 app.get('/setup', (req, res) => res.sendFile(path.join(PUBLIC, 'setup.html')));
-app.get('/welcome', (req, res) => res.sendFile(path.join(PUBLIC, 'welcome.html')));
+app.get(['/welcome', '/welcome.html'], (req, res) => res.redirect('/'));
 
 const MIME = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 function sendImage(res, img) {
@@ -150,7 +152,7 @@ const escapeHtml = s => s.replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 const legalPage = (title, body) => `<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} – AeroScore</title>
 <link rel="icon" href="/app-icon"><link rel="stylesheet" href="/fonts/fonts.css"><link rel="stylesheet" href="/css/app.css"></head>
-<body class="legal"><a href="/welcome">Zurück</a><h1>${title}</h1><div class="legal-text">${escapeHtml(body)}</div></body></html>`;
+<body class="legal"><a href="/">Zurück</a><h1>${title}</h1><div class="legal-text">${escapeHtml(body)}</div></body></html>`;
 app.get('/impressum', (req, res) => {
   const c = store.readConfig();
   if (!c.imprintEnabled) return res.status(404).send(legalPage('Impressum', 'Kein Impressum hinterlegt.'));
@@ -165,7 +167,7 @@ app.get('/datenschutz', (req, res) => {
 app.use(express.static(PUBLIC, { setHeaders: res => res.set('Cache-Control', 'no-cache') }));
 
 // Importe enthalten alle Wertungen und dürfen größer sein als normale Anfragen.
-app.use('/api/contests/import', requireRole('user'), express.json({ limit: '10mb' }));
+app.use('/api/contests/import', requireLeader, express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '200kb' }));
 app.use((req, res, next) => { if (!req.body || typeof req.body !== 'object') req.body = {}; next(); });
 
@@ -227,14 +229,14 @@ app.post('/api/auth/login', loginLimiter, wrap(async (req, res) => {
 }));
 app.post('/api/auth/logout', (req, res) => { auth.destroySession(req); res.json({ ok: true }); });
 app.get('/api/auth/me', (req, res) => {
-  const { helperKey, ...user } = auth.getSession(req) || {};
-  if (user.role === 'helper' && !store.readDb().contests.some(c => isHelper(c, { ...user, helperKey }))) return res.json({ loggedIn: false });
+  const { linkKey, ...user } = auth.getSession(req) || {};
+  if (LINKS[user.role] && !store.readDb().contests.some(c => isGuest(c, { ...user, linkKey }, user.role))) return res.json({ loggedIn: false });
   res.json({ loggedIn: !!user.role, ...user });
 });
 
 // ── Benutzer ──────────────────────────────────────────────────
-app.get('/api/users/list', requireRole('user'), (req, res) => {
-  res.json(store.readUsers().users.filter(u => u.role === 'user').map(u => ({ id: u.id, username: u.username })));
+app.get('/api/users/list', requireLeader, (req, res) => {
+  res.json(store.readUsers().users.filter(u => u.id !== req.user.userId).map(u => ({ id: u.id, username: u.username })));
 });
 app.get('/api/users', requireAdmin, (req, res) => {
   const { contests } = store.readDb();
@@ -403,14 +405,15 @@ function addContest(db, user, data) {
   return c;
 }
 // Passwort und Benutzerlisten verlassen den Server nur über eigene, geschützte Abfragen.
-function publicContest({ viewerPassword, helperKey, sharedWith, ownerId, _nextId, clientId, ...c }, user) {
-  return { ...c, hasViewerPassword: !!viewerPassword, isOwner: ownerId === user?.userId };
+function publicContest(contest, user) {
+  const { viewerPassword, helperKey, beamerKey, sharedWith, ownerId, _nextId, clientId, ...c } = contest;
+  return { ...c, hasViewerPassword: !!viewerPassword, access: accessOf(contest, user) };
 }
 // Was Besucher sehen: ohne Passwort nur gekürzte Namen, im Spannungsmodus keine Ergebnisse.
 function visitorContest(contest, user) {
   const c = publicContest(contest, user);
-  if (isMember(contest, user) || isHelper(contest, user) || user?.role === 'admin') return c;
-  if (!contest.viewerPassword) {
+  if (!['visitor', 'beamer'].includes(c.access)) return c;
+  if (c.access === 'visitor' && !contest.viewerPassword) {
     const names = shortNames(c.participants);
     c.participants = c.participants.map(p => ({ ...p, name: names.get(p.id) }));
     c.shortNames = true;
@@ -429,23 +432,22 @@ const contestName = v => {
   return name;
 };
 
-app.get('/api/contests', (req, res) => {
+app.get('/api/contests', wrap((req, res) => {
   const user = auth.getSession(req);
   let list = store.readDb().contests;
-  if (user?.role === 'user') list = list.filter(c => isMember(c, user));
-  if (user?.role === 'helper') {
-    list = list.filter(c => isHelper(c, user));
-    if (!list.length) return res.status(401).json({ error: 'Der Helferzugang wurde beendet' });
-  }
+  if (LINKS[user?.role]) {
+    list = list.filter(c => isGuest(c, user, user.role));
+    if (!list.length) throw linkEnded();
+  } else if (user) list = list.filter(c => isMember(c, user));
   if (!user) list = list.filter(c => c.status !== 'archived');
   res.json(list.map(c => ({
     id: c.id, name: c.name, status: c.status, createdAt: c.createdAt, date: c.date, location: c.location,
     participantCount: c.participants.length, entryCount: c.entries.length,
-    hasViewerPassword: !!c.viewerPassword, isOwner: c.ownerId === user?.userId,
+    hasViewerPassword: !!c.viewerPassword, access: accessOf(c, user),
   })));
-});
+}));
 
-app.post('/api/contests', requireRole('user'), wrap((req, res) => {
+app.post('/api/contests', requireLeader, wrap((req, res) => {
   const db = store.readDb(), clientId = V.text(req.body.clientId, 64);
   // Wiederholung nach Verbindungsabbruch: denselben Wettbewerb zurückgeben statt doppelt anzulegen.
   const known = clientId && db.contests.find(c => c.clientId === clientId && c.ownerId === req.user.userId);
@@ -469,38 +471,56 @@ app.post('/api/contests/import', wrap((req, res) => {
 
 app.get('/api/contests/:cid', loadContest, wrap((req, res) => {
   const user = auth.getSession(req);
-  if (user?.role === 'helper' && !isHelper(req.contest, user)) throw fail(401, 'Der Helferzugang wurde beendet');
+  assertLink(req.contest, user);
   if (!canRead(req.contest, req, user)) throw fail(401, 'Passwort erforderlich', { needsViewerAuth: true });
   res.json(visitorContest(req.contest, user));
 }));
 
+// Groß- und Kleinschreibung ist beim Abtippen egal.
+const code = v => V.text(v, 100).toLowerCase();
+// Code ohne Auswahl des Wettbewerbs eingeben. Passt er mehrfach, gewinnt der laufende und neueste.
+app.post('/api/code', viewerLimiter, wrap((req, res) => {
+  const typed = code(req.body.code);
+  const hits = store.readDb().contests.filter(c => typed && c.viewerPassword && c.status !== 'archived' && auth.safeEqual(typed, code(c.viewerPassword)));
+  const hit = hits.findLast(c => c.status === 'active') || hits.at(-1);
+  if (!hit) throw fail(401, 'Zu diesem Code gibt es keinen Wettbewerb');
+  res.json({ id: hit.id, token: auth.viewerToken(hit) });
+}));
 app.post('/api/contests/:cid/viewer-auth', viewerLimiter, loadContest, wrap((req, res) => {
   const c = req.contest;
   if (!c.viewerPassword) return res.json({ ok: true });
-  if (!auth.safeEqual(V.text(req.body.password, 100), c.viewerPassword)) throw fail(401, 'Falsches Passwort');
+  if (!auth.safeEqual(code(req.body.password), code(c.viewerPassword))) throw fail(401, 'Dieser Code stimmt nicht');
   res.json({ ok: true, token: auth.viewerToken(c) });
 }));
 // Für den QR-Aushang, auf dem das Passwort im Klartext steht.
-app.get('/api/contests/:cid/viewer-password', requireMember, (req, res) => res.json({ password: req.contest.viewerPassword }));
-
-// Helferzugang: ein Code je Wettbewerb. Ein neuer Code oder das Abschalten beendet alle bestehenden Zugänge.
-app.get('/api/contests/:cid/helper', requireMember, (req, res) => res.json({ key: req.contest.helperKey || '' }));
-app.post('/api/contests/:cid/helper', requireMember, wrap((req, res) => {
-  req.contest.helperKey = crypto.randomBytes(16).toString('hex');
-  commit(req, 'contests', 'helper.on', 'Neuer Helfercode');
-  res.json({ key: req.contest.helperKey });
+app.get('/api/contests/:cid/viewer-password', requireRole(), loadContest, wrap((req, res) => {
+  if (!['owner', 'member', 'beamer'].includes(accessOf(req.contest, req.user))) throw fail(403, 'Kein Zugriff auf diesen Wettbewerb');
+  res.json({ password: req.contest.viewerPassword });
 }));
-app.delete('/api/contests/:cid/helper', requireMember, wrap((req, res) => {
-  delete req.contest.helperKey;
-  commit(req, 'contests', 'helper.off', 'Helferzugang beendet');
+
+// Links für Helfer und Beamer: je ein Schlüssel. Ein neuer Schlüssel oder das Abschalten beendet alle bestehenden Zugänge.
+const linkField = req => {
+  if (!Object.hasOwn(LINKS, req.params.kind)) throw fail(404, 'Nicht gefunden');
+  return LINKS[req.params.kind];
+};
+app.get('/api/contests/:cid/link/:kind', requireMember, wrap((req, res) => res.json({ key: req.contest[linkField(req)] || '' })));
+app.post('/api/contests/:cid/link/:kind', requireMember, wrap((req, res) => {
+  const key = req.contest[linkField(req)] = crypto.randomBytes(16).toString('hex');
+  commit(req, 'contests', `${req.params.kind}.on`, 'Neuer Link');
+  res.json({ key });
+}));
+app.delete('/api/contests/:cid/link/:kind', requireMember, wrap((req, res) => {
+  delete req.contest[linkField(req)];
+  commit(req, 'contests', `${req.params.kind}.off`, 'Beendet');
   res.json({ ok: true });
 }));
-app.post('/api/contests/:cid/helper-auth', viewerLimiter, loadContest, wrap((req, res) => {
-  const { helperKey, id } = req.contest, name = V.text(req.body.name, 40);
-  if (!helperKey || !auth.safeEqual(V.text(req.body.key, 64), helperKey)) throw fail(401, 'Dieser Helfercode gilt nicht mehr. Bitte einen neuen geben lassen.');
+app.post('/api/contests/:cid/join/:kind', viewerLimiter, loadContest, wrap((req, res) => {
+  const key = req.contest[linkField(req)], { kind } = req.params;
+  if (!key || !auth.safeEqual(V.text(req.body.key, 64), key)) throw fail(401, 'Dieser Link gilt nicht mehr. Bitte einen neuen geben lassen.');
+  const name = kind === 'helper' ? V.text(req.body.name, 40) : 'Beamer';
   if (!name) throw fail(400, 'Bitte deinen Namen eingeben');
-  const helper = { cid: id, name, key: auth.sha256(helperKey) };
-  res.json({ token: auth.createSession(null, { helper }), role: 'helper', username: `${name} (Helfer)`, userId: `helfer:${id}:${name}` });
+  const guest = { kind, cid: req.contest.id, name, key: auth.sha256(key) };
+  res.json({ token: auth.createSession(null, { guest }), ...auth.guestUser(guest) });
 }));
 
 app.put('/api/contests/:cid', requireMember, wrap((req, res) => {
@@ -527,7 +547,7 @@ app.put('/api/contests/:cid', requireMember, wrap((req, res) => {
   }
   if (V.STATUS.includes(body.status)) setStatus(c, body.status);
   const pw = c.viewerPassword !== req.before.viewerPassword;
-  res.json({ ok: true, logId: commit(req, 'contests', 'contest.edit', pw ? (c.viewerPassword ? 'Besucherpasswort geändert' : 'Für alle öffentlich gemacht') : '') });
+  res.json({ ok: true, logId: commit(req, 'contests', 'contest.edit', pw ? (c.viewerPassword ? 'Zugangscode geändert' : 'Für alle öffentlich gemacht') : '') });
 }));
 
 app.delete('/api/contests/:cid', requireOwner, (req, res) => {
@@ -557,7 +577,7 @@ app.get('/api/contests/:cid/access', requireMember, (req, res) => {
 });
 app.post('/api/contests/:cid/access', requireOwner, wrap((req, res) => {
   const id = Number(req.body.userId), c = req.contest;
-  if (!store.readUsers().users.some(u => u.id === id && u.role === 'user')) throw fail(404, 'Benutzer nicht gefunden');
+  if (!store.readUsers().users.some(u => u.id === id)) throw fail(404, 'Benutzer nicht gefunden');
   if (id !== c.ownerId && !c.sharedWith.includes(id)) c.sharedWith.push(id);
   commit(req, 'contests', 'access.add', store.readUsers().users.find(u => u.id === id).username);
   res.json({ ok: true });

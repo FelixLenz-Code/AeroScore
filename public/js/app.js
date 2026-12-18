@@ -1,45 +1,57 @@
 'use strict';
 // Start, Navigation und Anmeldung.
+//
+// Aufbau: Startseite → Wettbewerb mit Reitern. Die Verwaltung steht daneben und gehört dem Administrator.
+// Welche Reiter es gibt, hängt davon ab, wie man im jeweiligen Wettbewerb beteiligt ist (access).
 const PAGES = {
-  leaderboard: { title: 'Rangliste', render: () => renderBoard() },
-  entry: { title: 'Wertung', role: 'user', helper: true, render: () => renderEntry() },
-  participants: { title: 'Teilnehmer', role: 'user', render: () => renderParticipants() },
-  contests: { title: 'Wettbewerbe', role: 'user', render: () => renderContests() },
-  'admin-settings': { title: 'Einstellungen', role: 'admin', render: () => renderSettings() },
-  log: { title: 'Protokoll', role: 'admin', render: () => renderSystemLog() },
-  users: { title: 'Benutzer', role: 'admin', render: () => renderUsers() },
-  backups: { title: 'Backups', role: 'admin', render: () => renderBackups() },
+  home: { render: () => renderHome() },
+  overview: { title: 'Übersicht', slug: 'uebersicht', area: 'contest', render: () => renderOverview() },
+  entry: { title: 'Wertung', slug: 'wertung', area: 'contest', render: () => renderEntry() },
+  participants: { title: 'Teilnehmer', slug: 'teilnehmer', area: 'contest', render: () => renderParticipants() },
+  leaderboard: { title: 'Rangliste', slug: 'rangliste', area: 'contest', render: () => renderBoard() },
+  settings: { title: 'Einstellungen', slug: 'einstellungen', area: 'contest', render: () => renderContestSettings() },
+  screen: { title: 'Beamer', slug: 'beamer', area: 'contest', render: () => { $('screen-name').textContent = app.contest.name; } },
+  users: { title: 'Benutzer', slug: 'benutzer', area: 'admin', render: () => renderUsers() },
+  'admin-settings': { title: 'Einstellungen', slug: 'einstellungen', area: 'admin', render: () => renderSettings() },
+  log: { title: 'Protokoll', slug: 'protokoll', area: 'admin', render: () => renderSystemLog() },
+  backups: { title: 'Backups', slug: 'backups', area: 'admin', render: () => renderBackups() },
 };
-const allowed = p => {
-  const page = PAGES[p], role = app.user?.role;
-  if (!page) return false;
-  if (role === 'admin' || page.role === 'admin') return role === page.role;
-  return !page.role || role === page.role || (role === 'helper' && !!page.helper);
+const TABS = {
+  owner: ['overview', 'entry', 'participants', 'leaderboard', 'settings'], member: ['overview', 'entry', 'participants', 'leaderboard', 'settings'],
+  helper: ['entry', 'leaderboard'], beamer: ['screen'], visitor: ['leaderboard'],
 };
-const homePage = () => ({ admin: 'users', helper: 'entry' }[app.user?.role] || 'leaderboard');
+const ADMIN_TABS = ['users', 'admin-settings', 'log', 'backups'];
+const tabsOf = page => {
+  const { area } = PAGES[page] || {};
+  if (area === 'contest') return app.contest ? TABS[app.contest.access] : [];
+  return area === 'admin' && app.user?.role === 'admin' ? ADMIN_TABS : [];
+};
+const allowed = page => page === 'home' || tabsOf(page).includes(page);
 
 function renderShell() {
-  const tabs = app.user ? Object.keys(PAGES).filter(allowed) : [];
-  $('tabs').innerHTML = tabs.map(p => `<button data-click="go" data-arg="${p}"${p === app.page ? ' aria-current="page"' : ''}>${PAGES[p].title}</button>`).join('');
-  $('menu-btn').innerHTML = icon('menu');
-  $('menu-btn').classList.toggle('has-tabs', tabs.length > 1);
-  $('account-btn').textContent = app.user ? 'Abmelden' : 'Anmelden';
+  const { area } = PAGES[app.page], tabs = tabsOf(app.page), c = area === 'contest' ? app.contest : null;
+  const guest = ['helper', 'beamer'].includes(app.user?.role);
+  $('tabs').innerHTML = tabs.length > 1 ? tabs.map(p => `<button data-click="go" data-arg="${p}"${p === app.page ? ' aria-current="page"' : ''}>${PAGES[p].title}</button>`).join('') : '';
+  $('ctx').hidden = !area;
+  $('ctx').classList.toggle('plain-ctx', tabs.length < 2);
+  $('ctx-back').hidden = guest;
+  $('ctx-name').textContent = c ? c.name : 'Verwaltung';
+  $('ctx-status').hidden = !c;
+  if (c) { $('ctx-status').className = 'tag ' + STATUS_CLASS[c.status]; $('ctx-status').textContent = STATUS_TEXT[c.status]; }
+  $('admin-btn').hidden = app.user?.role !== 'admin' || area === 'admin';
+  $('account-btn').textContent = app.user ? (app.user.role === 'beamer' ? 'Trennen' : 'Abmelden') : 'Anmelden';
   $('account-btn').title = app.user ? `Angemeldet als ${app.user.username}` : '';
   for (const p of Object.keys(PAGES)) $('page-' + p).hidden = p !== app.page;
-  const list = app.contests.filter(c => c.status !== 'archived' || c.id === app.contest?.id);
-  $('picker').hidden = !PAGES[app.page]?.render || ['contests', 'admin-settings', 'users', 'backups', 'log'].includes(app.page) || !list.length || app.user?.role === 'helper';
-  $('picker').classList.toggle('narrow', app.page === 'entry');
-  $('contest-select').innerHTML = (app.contest ? '' : '<option value="">Wettbewerb wählen</option>') + options([...list].reverse().map(c => [c.id, c.name]), app.contest?.id);
-  const st = app.contest?.status;
-  $('contest-status').hidden = !st;
-  $('contest-status').className = 'tag ' + (STATUS_CLASS[st] || '');
-  $('contest-status').textContent = STATUS_TEXT[st] || '';
-  document.title = app.contest && app.page === 'leaderboard' ? `${app.contest.name} – AeroScore` : 'AeroScore';
+  if (area !== 'admin') $('update').hidden = true; else if (admin.update) $('update').hidden = false;
+  document.title = c ? `${c.name} – AeroScore` : 'AeroScore';
 }
-let lastStatus = {};
+const lastStatus = {};
 function render() {
   if (!app.page) return;
+  // Der Wettbewerb wurde gelöscht oder der Zugriff entzogen.
+  if (!allowed(app.page)) app.page = app.contest ? TABS[app.contest.access][0] : 'home';
   renderShell();
+  if (location.hash.replace('#', '') !== pageHash()) history.replaceState(null, '', location.pathname + '#' + pageHash());
   Promise.resolve(PAGES[app.page].render()).catch(e => toast(e.message, true));
   const c = app.contest, justFinished = c && lastStatus[c.id] === 'active' && c.status === 'finished';
   if (c) lastStatus[c.id] = c.status;
@@ -50,55 +62,65 @@ function render() {
   }
 }
 
-// Adresse: #leaderboard/<id>, sonst #<seite>
-const pageHash = () => '#' + app.page + (app.page === 'leaderboard' && app.contest?.id > 0 ? '/' + app.contest.id : '');
-async function go(page, push = true) {
-  if (!allowed(page)) page = homePage();
-  if (app.page === 'admin-settings' && page !== app.page && admin.dirty) {
-    if (!(await ask({ title: 'Einstellungen nicht gespeichert', text: 'Änderungen verwerfen und die Seite verlassen?', ok: 'Verwerfen', danger: true }))) return;
-    admin.dirty = false;
-  }
-  if (page !== app.page) { people.selected = form.selected = null; window.scrollTo(0, 0); }
-  app.page = page;
-  $('tabs').classList.remove('open');
-  $('menu-btn').setAttribute('aria-expanded', 'false');
-  render();
-  if (location.hash !== pageHash()) history[push ? 'pushState' : 'replaceState'](null, '', pageHash());
+// ── Adressen ──
+// #w/<id>/<seite>, #verwaltung/<seite>, für Besucher #leaderboard/<id>/<code>, Gäste #helfer/… und #beamer/…
+const pageHash = () => {
+  const { area, slug } = PAGES[app.page];
+  return area === 'contest' ? `w/${app.contest.id}/${slug}` : area === 'admin' ? `verwaltung/${slug}` : '';
+};
+const bySlug = (area, slug) => Object.keys(PAGES).find(p => PAGES[p].area === area && PAGES[p].slug === slug);
+function parseHash() {
+  const [kind, a, b] = location.hash.slice(1).split('/');
+  if (kind === 'w' && /^-?\d+$/.test(a)) return { id: Number(a), page: bySlug('contest', b) };
+  if (kind === 'leaderboard' && /^\d+$/.test(a)) return { id: Number(a), page: 'leaderboard', code: b && decodeURIComponent(b) };
+  if (kind === 'verwaltung') return { page: bySlug('admin', a) || 'users' };
+  return { page: 'home' };
 }
-actions.go = p => go(p);
-actions.toggleMenu = () => $('menu-btn').setAttribute('aria-expanded', $('tabs').classList.toggle('open'));
-window.addEventListener('popstate', async () => {
-  const [page, id, key] = location.hash.slice(1).split('/');
-  if (Number(id) && Number(id) !== app.contest?.id) await tryOpen(Number(id), key);
-  go(page, false);
-});
-window.addEventListener('beforeunload', e => { if (admin.dirty) e.preventDefault(); });
+async function leaveOk(page) {
+  const dirty = (app.page === 'admin-settings' && admin.dirty) || (app.page === 'settings' && app.csDirty);
+  if (!dirty || page === app.page) return true;
+  if (!(await ask({ title: 'Einstellungen nicht gespeichert', text: 'Änderungen verwerfen und die Seite verlassen?', ok: 'Verwerfen', danger: true }))) return false;
+  admin.dirty = app.csDirty = false;
+  return true;
+}
+async function go(page, push = true) {
+  // Gäste gehören fest zu ihrem Wettbewerb und haben keine Startseite.
+  if (page === 'home' && ['helper', 'beamer'].includes(app.user?.role) && app.contest) page = TABS[app.contest.access][0];
+  if (!(await leaveOk(page))) return;
+  if (!PAGES[page]?.area || PAGES[page].area === 'admin') { app.contest = app.base = null; }
+  if (!allowed(page)) page = app.contest ? TABS[app.contest.access][0] : 'home';
+  if (page !== app.page) { people.selected = form.selected = null; window.scrollTo(0, 0); }
+  if (page !== 'settings') app.editing = null;
+  app.page = page;
+  if (push && location.hash.replace('#', '') !== pageHash()) history.pushState(null, '', location.pathname + '#' + pageHash());
+  render();
+}
+actions.go = async page => {
+  await go(page);
+  if (page === 'home') { await loadContests().catch(() => {}); if (app.page === 'home') render(); }
+};
 
-// ── Wettbewerb wählen ──
-async function tryOpen(id, key) {
-  // Passwort aus dem QR-Code einlösen. Aus der Adresszeile verschwindet es gleich danach.
-  if (key && !app.user) {
-    const { token } = await request('POST', `/contests/${id}/viewer-auth`, { password: decodeURIComponent(key) }).catch(() => ({}));
+// ── Wettbewerb öffnen ──
+async function enterContest(id, page, code, push = true) {
+  if (!(await leaveOk(page))) return false;
+  if (code) {
+    // Code aus dem QR-Aushang einlösen. Aus der Adresszeile verschwindet er gleich danach.
+    const { token } = await request('POST', `/contests/${id}/viewer-auth`, { password: code }).catch(() => ({}));
     if (token) localStorage.setItem('viewer_' + id, token);
   }
-  try { await openContest(id); return true; } catch (e) {
-    if (e.data?.needsViewerAuth) askViewer(id);
-    else if (e.status !== 404 && e.status !== 403) toast(e.message, true);
+  try { await openContest(id); } catch (e) {
+    if (e.data?.needsViewerAuth) { if (!app.page) await go('home', false); askViewer(id); return false; }
+    if (![403, 404].includes(e.status)) throw e;
+    toast('Diesen Wettbewerb gibt es nicht mehr', true);
     return false;
   }
+  if (form.contest === undefined) watchRestore(); else if (form.contest !== id) { resetEntry(); form.disc = null; form.pilot = 0; }
+  form.contest = id;
+  app.view = 'all';
+  app.editing = null;
+  await go(page || TABS[app.contest.access][0], push);
+  return true;
 }
-async function openDefault() {
-  const list = app.contests, saved = Number(localStorage.getItem('contest'));
-  const c = list.find(x => x.id === saved) || list.findLast(x => x.status === 'active') || list.findLast(x => x.status === 'finished');
-  if (c) await tryOpen(c.id);
-}
-actions.pickContest = async (_, el) => {
-  if (!el.value) return;
-  await tryOpen(Number(el.value));
-  resetEntry();
-  form.disc = null;
-  go(app.page);
-};
 let viewerId = null;
 function askViewer(id) {
   viewerId = id;
@@ -110,11 +132,15 @@ actions.viewerLogin = async () => {
   try {
     const { token } = await request('POST', `/contests/${viewerId}/viewer-auth`, { password: $('viewer-pass').value.trim() });
     localStorage.setItem('viewer_' + viewerId, token || '');
-  } catch (e) { $('viewer-error').textContent = e.message; return; }
+  } catch (e) { $('viewer-error').textContent = e.message; $('viewer-pass').select(); return; }
   closeDialog('dlg-viewer');
-  await openContest(viewerId);
-  go('leaderboard');
+  await enterContest(viewerId);
 };
+window.addEventListener('popstate', async () => {
+  const { id, page, code } = parseHash();
+  if (id && id !== app.contest?.id) { if (!(await enterContest(id, page, code, false))) go('home', false); } else go(page || 'home', false);
+});
+window.addEventListener('beforeunload', e => { if (admin.dirty || app.csDirty) e.preventDefault(); });
 
 // ── Anmelden ──
 actions.account = async () => {
@@ -124,8 +150,10 @@ actions.account = async () => {
   if (!(await ask({ title: `${app.user.username} abmelden?`, text, ok: 'Abmelden' }))) return;
   await request('POST', '/auth/logout').catch(() => {});
   await setUser(null);
-  location.href = '/welcome';
+  reload();
 };
+// Vollständig neu laden, damit nichts vom vorigen Benutzer im Speicher bleibt.
+function reload() { admin.dirty = app.csDirty = false; history.replaceState(null, '', '/'); location.reload(); }
 actions.login = async () => {
   $('login-error').textContent = '';
   try { await setUser(await request('POST', '/auth/login', { username: $('login-user').value.trim(), password: $('login-pass').value })); } catch (e) {
@@ -141,43 +169,53 @@ actions.login = async () => {
 
 async function start() {
   await Promise.all([loadConfig(), loadContests().catch(e => toast(e.message, true))]);
-  const [page, id, key] = location.hash.slice(1).split('/');
   app.contest = app.base = null;
-  if (app.user?.role !== 'admin') { if (Number(id)) await tryOpen(Number(id), key); else await openDefault(); }
-  watchRestore();
   renderOffline();
-  await go(page || homePage(), false);
+  let { id, page, code } = parseHash();
+  if (['helper', 'beamer'].includes(app.user?.role) && !id) { id = app.contests[0]?.id; page = null; }
+  // Ohne Verbindung gibt es vielleicht keine Kopie des Wettbewerbs, dann bleibt die Startseite.
+  if (!id || !(await enterContest(id, page, code, false).catch(e => { toast(e.message, true); return false; }))) await go(id ? 'home' : page, false);
   if (app.user?.role === 'admin') checkUpdate();
-  if (app.user?.role === 'user' && !app.contests.length && navigator.onLine) go('contests', false);
 }
-// ── Helfer ──
+
+// ── Helfer und Beamer über ihren Link ──
 let invite = null;
-actions.helperLogin = async () => {
-  const [, cid, key] = invite;
-  try { await setUser(await request('POST', `/contests/${cid}/helper-auth`, { key, name: $('hl-name').value.trim() })); } catch (e) { $('hl-error').textContent = e.message; return; }
-  localStorage.setItem('helperName', $('hl-name').value.trim());
-  closeDialog('dlg-helper');
-  location.replace('/#entry');
+async function join(kind, cid, key, name) {
+  await setUser(null);
+  await setUser(await request('POST', `/contests/${cid}/join/${kind}`, { key, name }));
+  history.replaceState(null, '', '/');
   await start();
   connectLive();
   sync();
+}
+actions.helperLogin = async () => {
+  const name = $('hl-name').value.trim();
+  try { await join('helper', invite.cid, invite.key, name); } catch (e) { $('hl-error').textContent = e.message; return; }
+  localStorage.setItem('helperName', name);
+  closeDialog('dlg-helper');
 };
 (async () => {
   await restoreSession();
-  if (/^#helfer\/\d+\/\w+$/.test(location.hash) && !['user', 'admin'].includes(app.user?.role)) {
-    invite = location.hash.slice(1).split('/');
-    await setUser(null);
-    $('hl-name').value = localStorage.getItem('helperName') || '';
-    openDialog('dlg-helper');
-    $('dlg-helper').addEventListener('cancel', e => e.preventDefault());
-    window.addEventListener('online', () => { renderOffline(); sync(); });
-    window.addEventListener('offline', renderOffline);
-    return;
-  }
-  // Besucher ohne Link zu einem bestimmten Wettbewerb wählen ihn auf der Übersichtsseite.
-  if (!app.user && !/^#leaderboard\/\d+/.test(location.hash)) { location.replace('/welcome'); return; }
-  await start();
-  connectLive();
   window.addEventListener('online', () => { renderOffline(); sync(); });
   window.addEventListener('offline', renderOffline);
+  const [, kind, cid, key] = location.hash.match(/^#(helfer|beamer)\/(\d+)\/(\w+)$/) || [];
+  if (kind && isLeader()) {
+    // Wer den Wettbewerb ohnehin leitet, braucht den Link nicht.
+    await loadContests().catch(() => {});
+    if (app.contests.some(c => c.id === Number(cid))) history.replaceState(null, '', `/#w/${cid}/uebersicht`);
+    else if (!(await ask({ title: 'Link öffnen?', text: `Du bist als ${app.user.username} angemeldet. Für diesen Link wirst du abgemeldet.`, ok: 'Abmelden und öffnen' }))) history.replaceState(null, '', '/');
+    else { await request('POST', '/auth/logout').catch(() => {}); await setUser(null); }
+  }
+  if (kind && !isLeader()) {
+    if (kind === 'helfer') {
+      invite = { cid, key };
+      $('hl-name').value = localStorage.getItem('helperName') || '';
+      openDialog('dlg-helper');
+      $('dlg-helper').addEventListener('cancel', e => e.preventDefault());
+      return;
+    }
+    try { await join('beamer', cid, key); return; } catch (e) { await ask({ title: 'Beamer verbinden', text: e.message }); history.replaceState(null, '', '/'); }
+  }
+  await start();
+  connectLive();
 })();

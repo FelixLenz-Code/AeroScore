@@ -59,9 +59,6 @@ function entryTabs() {
 
 function renderEntry() {
   const c = app.contest;
-  $('entry-none').hidden = !!c;
-  $('entry-form').hidden = !c;
-  if (!c) return;
   const s = c.settings, tabs = entryTabs();
   if (!tabs.includes(form.disc)) form.disc = Scoring.activeDisc(s, c.participants, c.entries);
   const disc = form.disc;
@@ -84,7 +81,7 @@ function renderEntry() {
 
   const note = !isOpen() ? `Der Wettbewerb ist ${STATUS_TEXT[c.status].toLowerCase()}.`
     : !flying().length ? 'Es gibt noch keine Teilnehmer.' : allDone(disc) ? 'Alle Durchgänge dieser Disziplin sind eingetragen.' : '';
-  $('entry-locked').innerHTML = esc(note) + (isOpen() || app.user.role !== 'user' ? '' : '<br><button class="btn sm" data-click="reopen" style="margin-top:8px">Wettbewerb wieder öffnen</button>');
+  $('entry-locked').innerHTML = esc(note) + (isOpen() || c.access === 'helper' ? '' : '<br><button class="btn sm" data-click="reopen" style="margin-top:8px">Wettbewerb wieder öffnen</button>');
   $('entry-locked').hidden = !note;
   $('entry-save').disabled = !!note;
 
@@ -108,7 +105,7 @@ function renderEntry() {
 }
 actions.entryDisc = d => { if (d !== form.disc) { resetEntry(); form.disc = d; renderEntry(); } };
 actions.entryPilot = (_, el) => { form.pilot = Number(el.value); if (watch.startedAt) watchSave(); paintPreview(); };
-actions.reopen = async () => { await change('PUT', contestPath(), { status: 'active' }); await loadContests(); render(); };
+actions.reopen = async () => { await change('PUT', contestPath(), { status: 'active' }); };
 actions.entryPick = arg => {
   const [key, raw] = arg.split(':'), value = key === 'balloon' ? raw : Number(raw);
   form[key] = form[key] === value ? null : value;

@@ -18,6 +18,7 @@
 <script defer src="/js/data.js"></script>
 <script defer src="/js/rules.js"></script>
 <script defer src="/js/contests.js"></script>
+<script defer src="/js/overview.js"></script>
 <script defer src="/js/participants.js"></script>
 <script defer src="/js/entry.js"></script>
 <script defer src="/js/board.js"></script>
@@ -31,23 +32,39 @@
 
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="/welcome"><img id="brand-logo" src="/app-icon" alt=""><span>AeroScore</span></a>
-    <nav class="tabs" id="tabs" aria-label="Bereiche"></nav>
+    <button class="brand" data-click="go" data-arg="home" title="Zur Startseite"><img id="brand-logo" src="/app-icon" alt=""><span>AeroScore</span></button>
     <div class="top-actions">
       <button class="btn quiet only" data-click="toggleTheme" id="theme-btn" aria-label="Helles oder dunkles Farbschema"></button>
+      <button class="btn sm" data-click="go" data-arg="users" id="admin-btn">Verwaltung</button>
       <button class="btn sm" data-click="account" id="account-btn">Anmelden</button>
-      <button class="btn quiet only" data-click="toggleMenu" id="menu-btn" aria-label="Menü" aria-expanded="false"></button>
     </div>
   </div>
 </header>
 <div class="offline" id="offline" role="status" hidden></div>
-<div class="update" id="update" hidden></div>
-<div class="picker" id="picker" hidden>
-  <select id="contest-select" data-change="pickContest" aria-label="Wettbewerb"></select>
-  <span class="tag" id="contest-status"></span>
+<div class="ctx" id="ctx" hidden>
+  <div class="ctx-in">
+    <div class="ctx-title"><button class="btn quiet only sm" data-click="go" data-arg="home" id="ctx-back" aria-label="Zur Startseite"><svg class="icon"><use href="#i-arrow-left"/></svg></button><strong id="ctx-name"></strong><span class="tag" id="ctx-status"></span></div>
+    <nav class="tabs" id="tabs" aria-label="Bereiche"></nav>
+  </div>
 </div>
+<div class="update" id="update" hidden></div>
 
 <main>
+<section class="page narrow" id="page-home" hidden>
+  <img id="home-logo" class="home-logo" alt="Vereinslogo" hidden>
+  <div class="page-head"><h1 id="home-title"></h1><button class="btn primary" data-click="openWizard" id="home-new"><svg class="icon"><use href="#i-plus"/></svg>Neuer Wettbewerb</button></div>
+  <p class="pre" id="home-message"></p>
+  <div id="home-news"></div>
+  <div class="card list contests" id="contest-list"></div>
+  <form class="card code-form" id="code-form"><label class="field grow"><span id="code-label"></span><input type="text" id="code" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" data-enter="openCode"></label><button class="btn" type="button" data-click="openCode">Öffnen</button><div class="error" id="code-error" role="alert"></div></form>
+</section>
+
+<section class="page" id="page-overview" hidden><div id="overview"></div></section>
+
+<section class="page narrow" id="page-screen" hidden>
+  <div class="card empty"><h1 id="screen-name"></h1><p style="margin-top:8px">Dieser Rechner zeigt Rangliste und Startreihenfolge. Alles aktualisiert sich von selbst, auch die Siegerehrung startet automatisch.</p><button class="btn primary block" data-click="openBeamer" style="margin-top:24px"><svg class="icon"><use href="#i-maximize"/></svg>Vollbild starten</button></div>
+</section>
+
 <section class="page" id="page-leaderboard" hidden>
   <div class="page-head">
     <h1>Rangliste</h1>
@@ -57,11 +74,11 @@
         <option value="youth">Jugendwertung</option>
         <option value="clubs">Vereinswertung</option>
       </select>
-      <button class="btn" data-click="printBoard" id="board-print"><svg class="icon"><use href="/icons.svg#printer"/></svg><span class="lbl">Drucken</span></button>
-      <button class="btn" data-click="certificates" id="board-certs"><svg class="icon"><use href="/icons.svg#award"/></svg><span class="lbl">Urkunden</span></button>
-      <button class="btn" data-click="openBeamer" id="board-beamer"><svg class="icon"><use href="/icons.svg#maximize"/></svg><span class="lbl">Vollbild</span></button>
+      <button class="btn" data-click="printBoard" id="board-print"><svg class="icon"><use href="#i-printer"/></svg><span class="lbl">Drucken</span></button>
+      <button class="btn" data-click="openBeamer" id="board-beamer"><svg class="icon"><use href="#i-maximize"/></svg><span class="lbl">Vollbild</span></button>
     </div>
   </div>
+  <div class="now" id="now"></div>
   <div class="card" id="board"></div>
   <div class="card" id="order-card">
     <h2>Startreihenfolge</h2>
@@ -71,7 +88,6 @@
 
 <section class="page narrow" id="page-entry" hidden>
   <div class="page-head"><h1>Wertung eintragen</h1></div>
-  <div id="entry-none" class="card empty">Kein Wettbewerb ausgewählt</div>
   <div id="entry-form">
     <div class="disc-tabs" id="disc-tabs"></div>
     <div class="note" id="entry-locked" style="margin-bottom:16px"></div>
@@ -164,10 +180,9 @@
   <div class="page-head">
     <h1>Teilnehmer</h1>
     <div class="row">
-      <button class="btn" data-click="shuffle" id="p-shuffle"><svg class="icon"><use href="/icons.svg#shuffle"/></svg><span class="lbl">Nummern mischen</span></button>
-      <button class="btn" data-click="printMenu"><svg class="icon"><use href="/icons.svg#printer"/></svg><span class="lbl">Drucken</span></button>
-      <button class="btn" data-click="exportParticipants"><svg class="icon"><use href="/icons.svg#download"/></svg><span class="lbl">Export</span></button>
-      <label class="btn"><svg class="icon"><use href="/icons.svg#upload"/></svg><span class="lbl">Import</span><input type="file" accept=".json" data-change="importParticipants"></label>
+      <button class="btn" data-click="shuffle" id="p-shuffle"><svg class="icon"><use href="#i-shuffle"/></svg><span class="lbl">Nummern mischen</span></button>
+      <button class="btn" data-click="exportParticipants"><svg class="icon"><use href="#i-download"/></svg><span class="lbl">Export</span></button>
+      <label class="btn"><svg class="icon"><use href="#i-upload"/></svg><span class="lbl">Import</span><input type="file" accept=".json" data-change="importParticipants"></label>
     </div>
   </div>
   <div class="card" id="p-form">
@@ -186,19 +201,28 @@
   </div>
 </section>
 
-<section class="page" id="page-contests" hidden>
-  <div class="page-head">
-    <h1>Wettbewerbe</h1>
-    <button class="btn primary" data-click="openWizard"><svg class="icon"><use href="/icons.svg#plus"/></svg>Neuer Wettbewerb</button>
+<section class="page narrow" id="page-settings" hidden>
+  <div class="page-head"><h1>Einstellungen</h1></div>
+  <div class="card"><div class="stack" id="cs-base"></div><div class="field" style="margin-top:16px"><span>Status</span><div class="seg" data-seg="cs-status"></div></div></div>
+  <div class="card"><h2>Disziplinen</h2><div id="cs-discs"></div></div>
+  <div class="card stack rules-card" id="cs-rules"></div>
+  <div class="save-bar"><button class="btn primary block" data-click="saveContest">Einstellungen speichern</button></div>
+  <div class="card" id="cs-share"><h2>Zugriff teilen</h2>
+    <p class="hint">Diese Benutzer dürfen den Wettbewerb bearbeiten, aber nicht löschen.</p>
+    <div class="list" id="cs-shared"></div>
+    <div class="row nowrap"><select id="cs-user" aria-label="Benutzer"></select><button class="btn" data-click="grantAccess">Hinzufügen</button></div>
   </div>
-  <div class="card list contests" id="contest-list"></div>
+  <div class="card"><h2>Wettbewerb kopieren oder entfernen</h2><div class="row">
+    <button class="btn" data-click="duplicateContest"><svg class="icon"><use href="#i-copy"/></svg>Duplizieren</button>
+    <button class="btn" data-click="exportContest"><svg class="icon"><use href="#i-download"/></svg>Exportieren</button>
+    <button class="btn danger" data-click="deleteContest" id="cs-delete"><svg class="icon"><use href="#i-trash-2"/></svg>Löschen</button></div></div>
 </section>
 
 <section class="page narrow" id="page-users" hidden>
   <div class="page-head"><h1>Benutzer</h1></div>
   <div class="card">
     <h2>Benutzer anlegen</h2>
-    <p class="hint">Benutzer legen Wettbewerbe an, verwalten Teilnehmer und tragen Wertungen ein.</p>
+    <p class="hint">Jeder sieht nur eigene und mit ihm geteilte Wettbewerbe, auch der Administrator. Helfer am Platz brauchen kein Konto, sie bekommen einen QR-Code.</p>
     <div class="grid2">
       <label class="field"><span>Benutzername</span><input type="text" id="u-name" maxlength="50" autocomplete="off"></label>
       <label class="field"><span>Passwort <em>(mindestens 8 Zeichen)</em></span><input type="password" id="u-pass" autocomplete="new-password" data-enter="addUser"></label>
@@ -217,7 +241,7 @@
   <div class="page-head"><h1>Einstellungen</h1></div>
   <div class="card">
     <h2>Vereinslogo</h2>
-    <p class="hint">Erscheint in der Kopfzeile, auf der Besucherseite und auf Aushängen. PNG, JPG, WEBP, GIF oder SVG bis 2 MB.</p>
+    <p class="hint">Erscheint in der Kopfzeile, auf der Startseite und auf Aushängen. PNG, JPG, WEBP, GIF oder SVG bis 2 MB.</p>
     <div id="logo-box"></div>
   </div>
   <div class="card">
@@ -226,16 +250,16 @@
     <div id="icon-box"></div>
   </div>
   <div class="card">
-    <h2>Besucherseite</h2>
+    <h2>Startseite für Besucher</h2>
     <label class="field"><span>Willkommenstext</span><textarea id="cfg-welcome" rows="4" maxlength="500" data-input="cfgDirty"></textarea></label>
     <div style="margin-top:20px"><h3 style="margin-bottom:8px">Ankündigungen</h3><div id="cfg-news"></div>
     <button class="btn sm" data-click="addNews">Ankündigung hinzufügen</button></div>
   </div>
   <div class="card">
     <h2>Musik zur Siegerehrung</h2>
-    <div class="row nowrap"><select id="cfg-sound" data-change="cfgDirty" aria-label="Musik"></select><button class="btn only" data-click="previewSound" data-arg="cfg-sound" aria-label="Anhören"><svg class="icon"><use href="/icons.svg#play"/></svg></button></div>
+    <div class="row nowrap"><select id="cfg-sound" data-change="cfgDirty" aria-label="Musik"></select><button class="btn only" data-click="previewSound" data-arg="cfg-sound" aria-label="Anhören"><svg class="icon"><use href="#i-play"/></svg></button></div>
     <div class="list" id="sound-list" style="margin:16px 0 8px"></div>
-    <label class="btn sm"><svg class="icon"><use href="/icons.svg#upload"/></svg>Eigene Datei hochladen<input type="file" accept=".mp3,.ogg,.wav" data-change="uploadSound"></label>
+    <label class="btn sm"><svg class="icon"><use href="#i-upload"/></svg>Eigene Datei hochladen<input type="file" accept=".mp3,.ogg,.wav" data-change="uploadSound"></label>
     <span class="hint">MP3, OGG oder WAV bis 10 MB</span>
   </div>
   <div class="card">
@@ -261,15 +285,15 @@
   <div class="page-head"><h1>Backups</h1></div>
   <div class="card">
     <h2>Sichern</h2>
-    <p class="hint">Die ZIP-Datei enthält Wettbewerbe, Benutzer, Einstellungen, Bilder und Musik. Bewahre sie sicher auf, sie enthält auch die Passwörter der Besucheransicht.</p>
-    <div class="row"><button class="btn primary" data-click="downloadBackup"><svg class="icon"><use href="/icons.svg#download"/></svg>Backup herunterladen</button>
+    <p class="hint">Die ZIP-Datei enthält Wettbewerbe, Benutzer, Einstellungen, Bilder und Musik. Bewahre sie sicher auf, sie enthält auch die Codes der Wettbewerbe.</p>
+    <div class="row"><button class="btn primary" data-click="downloadBackup"><svg class="icon"><use href="#i-download"/></svg>Backup herunterladen</button>
     <button class="btn" data-click="cloudBackup" id="cloud-btn">Jetzt in die Cloud sichern</button></div>
     <div id="cloud-status" class="hint" style="margin-top:16px"></div>
   </div>
   <div class="card">
     <h2>Wiederherstellen</h2>
     <p class="hint">Ersetzt alle aktuellen Daten durch den Stand des Backups. Danach müssen sich alle neu anmelden.</p>
-    <label class="btn"><svg class="icon"><use href="/icons.svg#upload"/></svg>Backup-ZIP auswählen<input type="file" accept=".zip" data-change="restoreBackup"></label>
+    <label class="btn"><svg class="icon"><use href="#i-upload"/></svg>Backup-ZIP auswählen<input type="file" accept=".zip" data-change="restoreBackup"></label>
   </div>
 </section>
 </main>
@@ -295,10 +319,10 @@
 <dialog id="dlg-viewer" aria-labelledby="viewer-title">
   <div class="dlg-head"><h2 id="viewer-title"></h2></div>
   <div class="dlg-body stack">
-    <label class="field"><span>Passwort für Besucher</span><input type="password" id="viewer-pass" data-enter="viewerLogin"></label>
+    <label class="field"><span>Code vom Aushang</span><input type="text" autocomplete="off" autocapitalize="none" spellcheck="false" id="viewer-pass" data-enter="viewerLogin"></label>
     <div class="error" id="viewer-error" role="alert"></div>
   </div>
-  <div class="dlg-foot"><a class="btn quiet left" href="/welcome">Andere Wettbewerbe</a><button class="btn primary" data-click="viewerLogin">Öffnen</button></div>
+  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Abbrechen</button><button class="btn primary" data-click="viewerLogin">Öffnen</button></div>
 </dialog>
 
 <dialog id="dlg-participant" aria-labelledby="ep-title">
@@ -323,7 +347,7 @@
 <dialog id="dlg-pilot" aria-labelledby="pd-name">
   <div class="dlg-head"><div class="row"><span class="plate" id="pd-number"></span><h2 id="pd-name"></h2><span id="pd-tags" class="row"></span></div></div>
   <div class="dlg-body" id="pd-body"></div>
-  <div class="dlg-foot"><button class="btn left" id="pd-share" data-click="sharePilot"><svg class="icon"><use href="/icons.svg#share-2"/></svg>Ergebnis teilen</button><button class="btn" data-click="closeDialog">Schließen</button></div>
+  <div class="dlg-foot"><button class="btn left" id="pd-share" data-click="sharePilot"><svg class="icon"><use href="#i-share-2"/></svg>Ergebnis teilen</button><button class="btn" data-click="closeDialog">Schließen</button></div>
 </dialog>
 
 <dialog id="dlg-user" aria-labelledby="eu-title">
@@ -361,36 +385,14 @@
   <div class="dlg-foot"><button class="btn left" data-click="wizBack" id="wiz-back">Zurück</button><button class="btn" data-click="wizCancel">Abbrechen</button><button class="btn primary" data-click="wizNext" id="wiz-next">Weiter</button></div>
 </dialog>
 
-<dialog id="dlg-contest" class="wide" aria-labelledby="cs-title">
-  <div class="dlg-head"><h2 id="cs-title">Wettbewerb bearbeiten</h2></div>
+<dialog id="dlg-link" aria-labelledby="link-title">
+  <div class="dlg-head"><h2 id="link-title"></h2></div>
   <div class="dlg-body stack">
-    <div class="stack" id="cs-base"></div>
-    <div class="field"><span>Status</span><div class="seg" data-seg="cs-status"></div></div>
-    <div class="section"><h3>Disziplinen</h3><div id="cs-discs"></div></div>
-    <div class="stack" id="cs-rules"></div>
-    <div class="section" id="cs-share"><h3>Zugriff teilen</h3>
-      <p class="hint">Diese Benutzer dürfen den Wettbewerb bearbeiten, aber nicht löschen.</p>
-      <div class="list" id="cs-shared"></div>
-      <div class="row nowrap"><select id="cs-user" aria-label="Benutzer"></select><button class="btn" data-click="grantAccess">Hinzufügen</button></div>
-    </div>
-  </div>
-  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Abbrechen</button><button class="btn primary" data-click="saveContest">Speichern</button></div>
-</dialog>
-
-<dialog id="dlg-menu" aria-labelledby="menu-title">
-  <div class="dlg-head"><h2 id="menu-title"></h2></div>
-  <div class="dlg-body options" id="menu-body"></div>
-  <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button></div>
-</dialog>
-
-<dialog id="dlg-helpers" aria-labelledby="helper-title">
-  <div class="dlg-head"><h2 id="helper-title"></h2></div>
-  <div class="dlg-body stack">
-    <p>Helfer scannen diesen Code mit dem Handy, geben ihren Namen ein und können sofort werten. Ein Konto brauchen sie nicht.</p>
-    <img id="helper-qr" alt="QR-Code für Helfer" class="helper-qr">
-    <p class="hint">Helfer dürfen Wertungen eintragen, ändern und löschen, sonst nichts. Alles steht mit ihrem Namen im Änderungsprotokoll.</p>
-    <div class="row"><button class="btn" data-click="copyHelper">Link kopieren</button><button class="btn" data-click="printHelper">Drucken</button></div>
-    <div class="row"><button class="btn sm" data-click="renewHelper">Neuer Code</button><button class="btn sm danger" data-click="stopHelper">Zugang beenden</button></div>
+    <p id="link-text"></p>
+    <img id="link-qr" alt="QR-Code" class="helper-qr">
+    <p class="hint" id="link-hint"></p>
+    <div class="row"><button class="btn" data-click="copyLink">Link kopieren</button><button class="btn" data-click="printLink" id="link-print">Drucken</button></div>
+    <div class="row"><button class="btn sm" data-click="renewLink">Neuer Link</button><button class="btn sm danger" data-click="stopLink">Zugang beenden</button></div>
   </div>
   <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button></div>
 </dialog>
@@ -423,7 +425,7 @@
         </div></div></details>
       <p class="note">Im Druckfenster „Tatsächliche Größe“ oder 100 % wählen, nicht „An Seite anpassen“.</p>
     </div>
-    <div><div id="lb-preview" class="label-preview" aria-hidden="true"></div><div class="row spread nowrap" style="margin-top:8px"><p class="hint" id="lb-info" role="status"></p><div class="row nowrap" id="lb-flip"><button class="btn only sm" data-click="labelFlip" data-arg="-1" id="lb-prev" aria-label="Vorheriger Bogen"><svg class="icon"><use href="/icons.svg#arrow-left"/></svg></button><button class="btn only sm" data-click="labelFlip" data-arg="1" id="lb-next" aria-label="Nächster Bogen"><svg class="icon"><use href="/icons.svg#arrow-right"/></svg></button></div></div></div>
+    <div><div id="lb-preview" class="label-preview" aria-hidden="true"></div><div class="row spread nowrap" style="margin-top:8px"><p class="hint" id="lb-info" role="status"></p><div class="row nowrap" id="lb-flip"><button class="btn only sm" data-click="labelFlip" data-arg="-1" id="lb-prev" aria-label="Vorheriger Bogen"><svg class="icon"><use href="#i-arrow-left"/></svg></button><button class="btn only sm" data-click="labelFlip" data-arg="1" id="lb-next" aria-label="Nächster Bogen"><svg class="icon"><use href="#i-arrow-right"/></svg></button></div></div></div>
   </div>
   <div class="dlg-foot"><button class="btn" data-click="closeDialog">Schließen</button><button class="btn primary" data-click="printLabels" id="lb-print">Drucken</button></div>
 </dialog>
@@ -437,6 +439,7 @@
 <dialog id="dlg-certs" aria-labelledby="cert-title">
   <div class="dlg-head"><div><h2 id="cert-title">Urkunden drucken</h2><p class="hint" id="cert-info"></p></div></div>
   <div class="dlg-body stack">
+    <label class="field"><span>Wertung</span><select id="cert-view" data-change="certView"></select></label>
     <div class="field"><span>Für wen?</span><div class="seg" data-seg="cert-who"></div></div>
     <label class="field"><span>Erste Unterschrift</span><input type="text" id="cert-sign1" maxlength="60"></label>
     <label class="field"><span>Zweite Unterschrift <em>(leer lassen, wenn nicht nötig)</em></span><input type="text" id="cert-sign2" maxlength="60"></label>

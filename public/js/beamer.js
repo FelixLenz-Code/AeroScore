@@ -40,7 +40,7 @@ actions.openBeamer = async () => {
   if (app.contest.status === 'finished') showPodium();
   const full = document.documentElement.requestFullscreen?.().catch(() => {});
   // Der QR-Code enthält das Besucherpasswort, damit es niemand abtippen muss.
-  if (app.user && app.contest.hasViewerPassword) {
+  if (app.contest.access !== 'visitor' && app.contest.hasViewerPassword) {
     beamer.key = (await get(contestPath() + '/viewer-password').catch(() => ({}))).password;
     paintQr();
   }

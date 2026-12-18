@@ -20,7 +20,9 @@ async function request(method, path, body, { form = false, raw = false } = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
   const err = new ApiError(res.status, data);
-  if (res.status === 401 && app.user && !path.startsWith('/auth/')) { sessionLost(); err.message = 'Sitzung abgelaufen, bitte neu anmelden'; }
+  // Ein falscher oder fehlender Besuchercode hat nichts mit der eigenen Anmeldung zu tun.
+  const ownSession = !data.needsViewerAuth && !/^\/(auth\/|code$)|\/(viewer-auth|join\/\w+)$/.test(path);
+  if (res.status === 401 && app.user && ownSession) { sessionLost(); err.message = 'Sitzung abgelaufen, bitte neu anmelden'; }
   throw err;
 }
 const get = path => request('GET', path);
@@ -44,11 +46,11 @@ async function restoreSession() {
   } catch { /* offline: gespeicherte Sitzung gilt weiter, der Server prüft beim Übertragen */ }
 }
 function sessionLost() {
-  const helper = app.user?.role === 'helper';
+  const { role } = app.user, guest = role === 'helper' || role === 'beamer';
   setUser(null);
   renderShell();
-  if (helper) {
-    ask({ title: 'Helferzugang beendet', text: 'Lass dir von der Wettbewerbsleitung den aktuellen QR-Code zeigen und scanne ihn neu. Nicht übertragene Wertungen bleiben auf diesem Gerät, wenn du denselben Namen eingibst.' });
+  if (guest) {
+    ask(role === 'beamer' ? { title: 'Beamer-Zugang beendet', text: 'Öffne den aktuellen Link aus der Übersicht des Wettbewerbs.' } : { title: 'Helferzugang beendet', text: 'Lass dir von der Wettbewerbsleitung den aktuellen QR-Code zeigen und scanne ihn neu. Nicht übertragene Wertungen bleiben auf diesem Gerät, wenn du denselben Namen eingibst.' });
     return;
   }
   $('login-error').textContent = 'Deine Sitzung ist abgelaufen. Nicht übertragene Änderungen bleiben gespeichert.';
@@ -207,7 +209,7 @@ function applyQueue(base) {
 // ── Wettbewerbe laden ──
 const offlineContest = op => ({
   status: 'active', participants: [], entries: [], date: '', location: '', ...op.body, id: op.tempId,
-  hasViewerPassword: !!op.body.viewerPassword, isOwner: true, participantCount: 0, entryCount: 0, _offline: true,
+  hasViewerPassword: !!op.body.viewerPassword, access: 'owner', participantCount: 0, entryCount: 0, _offline: true,
   settings: { ...Scoring.DEFAULTS, ...op.body.settings },
 });
 async function loadContests() {
@@ -218,7 +220,6 @@ async function openContest(id) {
   const offline = app.contests.find(c => c.id === id && c._offline);
   app.base = offline || await get('/contests/' + id);
   app.contest = applyQueue(app.base);
-  localStorage.setItem('contest', id);
 }
 // Aktuellen Wettbewerb neu holen. Ohne Verbindung bleibt der letzte Stand plus eigene Änderungen.
 async function refresh() {
@@ -263,7 +264,9 @@ function connectLive() {
   };
   es.addEventListener('update', ev => {
     const { event, contestId } = JSON.parse(ev.data);
-    if (['participants', 'entries'].includes(event) && contestId !== app.contest?.id) return;
+    // Die Startseite zeigt Anzahl und Status, alle anderen Seiten nur den offenen Wettbewerb.
+    if (app.page === 'home') kinds.add('contests');
+    else if (['participants', 'entries'].includes(event) && contestId !== app.contest?.id) return;
     kinds.add(event);
     clearTimeout(timer);
     timer = setTimeout(flush, 150); // mehrere Änderungen kurz hintereinander zusammenfassen

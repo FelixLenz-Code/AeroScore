@@ -124,6 +124,14 @@ test('Rechte: geteilter Zugriff darf bearbeiten, aber nicht löschen oder weiter
   assert.equal((await s.call('POST', url + '/access', { token: s.bert, body: { userId: 3 } })).status, 403);
   assert.equal((await s.call('DELETE', url)).status, 401);
   assert.equal((await s.call('DELETE', url, { token: s.anna })).status, 200);
+  // Auch der Administrator sieht nur eigene und geteilte Wettbewerbe.
+  await s.call('POST', '/api/contests', { token: s.anna, body: { name: 'Privat', viewerPassword: 'x1' } });
+  assert.deepEqual((await s.call('GET', '/api/contests', { token: s.admin })).data, []);
+  const own = (await s.call('POST', '/api/contests', { token: s.admin, body: { name: 'Vom Admin' } })).data;
+  assert.equal(own.access, 'owner');
+  const priv = (await s.call('GET', '/api/contests', { token: s.anna })).data[0].id;
+  assert.equal((await s.call('GET', `/api/contests/${priv}`, { token: s.admin })).status, 401);
+  assert.equal((await s.call('PUT', `/api/contests/${priv}`, { token: s.admin, body: { name: 'Y' } })).status, 403);
   for (const u of ['/api/users', '/api/backup/download', '/api/backup/status']) assert.equal((await s.call('GET', u, { token: s.anna })).status, 403);
 });
 
@@ -292,7 +300,7 @@ test('Protokoll: Rechte, Datenschutz, Backup', async () => {
   const file = () => fs.readFileSync(path.join(s.dir, 'protokoll.jsonl'), 'utf8');
   assert.doesNotMatch(file(), /streng-geheim|passwort1/);
   fs.appendFileSync(path.join(s.dir, 'protokoll.jsonl'), '{"abgeschnitten');
-  assert.equal((await c.log())[0].note, 'Besucherpasswort geändert');
+  assert.equal((await c.log())[0].note, 'Zugangscode geändert');
   const zip = Buffer.from(await (await s.call('GET', '/api/backup/download', { token: s.admin })).res.arrayBuffer());
   assert.match(new AdmZip(zip).readAsText('data/protokoll.jsonl'), /Tim Berger/);
   await s.call('DELETE', c.url, { token: s.anna });
@@ -303,9 +311,9 @@ test('Protokoll: Rechte, Datenschutz, Backup', async () => {
 
 test('Helferzugang: werten ja, alles andere nein, jederzeit beendbar', async () => {
   const s = await ready(), c = await contest(s, { viewerPassword: 'geheim' }), cid = c.url.split('/').pop();
-  const { key } = (await s.call('POST', c.url + '/helper', { token: s.anna })).data;
-  assert.equal((await s.call('GET', c.url + '/helper', { token: s.bert })).status, 403);
-  const join = (k, name = 'Uli') => s.call('POST', c.url + '/helper-auth', { body: { key: k, name } });
+  const { key } = (await s.call('POST', c.url + '/link/helper', { token: s.anna })).data;
+  assert.equal((await s.call('GET', c.url + '/link/helper', { token: s.bert })).status, 403);
+  const join = (k, name = 'Uli') => s.call('POST', c.url + '/join/helper', { body: { key: k, name } });
   assert.equal((await join('falsch')).status, 401);
   assert.equal((await join(key, ' ')).status, 400);
   const { token } = (await join(key)).data, h = { token };
@@ -322,14 +330,14 @@ test('Helferzugang: werten ja, alles andere nein, jederzeit beendbar', async () 
   assert.equal((await s.call('POST', `${c.url}/log/${e.logId}/undo`, h)).status, 200, 'eigene Wertung');
   // Alles außer Werten ist zu, auch andere Wettbewerbe.
   const second = (await s.call('POST', '/api/contests', { token: s.anna, body: { name: 'Anderer' } })).data.id;
-  for (const [m, u] of [['PUT', c.url], ['DELETE', c.url], ['GET', c.url + '/log'], ['GET', c.url + '/helper'], ['GET', c.url + '/viewer-password'], ['GET', c.url + '/export'], ['POST', c.url + '/participants'],
+  for (const [m, u] of [['PUT', c.url], ['DELETE', c.url], ['GET', c.url + '/log'], ['GET', c.url + '/link/helper'], ['GET', c.url + '/viewer-password'], ['GET', c.url + '/export'], ['POST', c.url + '/participants'],
     ['POST', '/api/contests'], ['POST', '/api/contests/import'], ['GET', '/api/users/list'], ['GET', '/api/users'], ['GET', '/api/backup/download'], ['POST', `/api/contests/${second}/entries`]]) {
     const r = await s.call(m, u, { ...h, body: m === 'GET' ? undefined : { name: 'X' } });
     assert.ok([401, 403].includes(r.status), `${m} ${u}: ${r.status}`);
   }
   assert.deepEqual((await s.call('GET', '/api/contests', h)).data.map(x => x.id), [Number(cid)]);
   assert.ok(!JSON.stringify((await s.call('GET', c.url + '/export', { token: s.anna })).data).includes(key));
-  await s.call('DELETE', c.url + '/helper', { token: s.anna });
+  await s.call('DELETE', c.url + '/link/helper', { token: s.anna });
   assert.equal((await s.call('POST', c.url + '/entries', { ...h, body })).status, 401);
   assert.equal((await s.call('GET', '/api/auth/me', h)).data.loggedIn, false);
   assert.equal((await join(key)).status, 401);
@@ -349,4 +357,37 @@ test('Update-Hinweis: nur für den Administrator, fragt selten nach, hält ohne 
   assert.equal((await offline.call('GET', '/api/update', { token: offline.admin })).data.available, false);
   const { isNewer } = require('../lib/update.js');
   assert.deepEqual([['2.10.0', '2.9.9'], ['3.0.0', '2.9.9'], ['2.4.0', '2.4.0'], ['2.3.9', '2.4.0']].map(([a, b]) => isNewer(a, b)), [true, true, false, false]);
+});
+
+test('Code ohne Auswahl des Wettbewerbs', async () => {
+  const s = await ready(), o = { token: s.anna };
+  const add = async (name, viewerPassword) => (await s.call('POST', '/api/contests', { ...o, body: { name, viewerPassword } })).data.id;
+  const old = await add('Alt', 'Adler1'), now = await add('Neu', 'adler1');
+  const open = code => s.call('POST', '/api/code', { body: { code } });
+  const hit = (await open(' ADLER1 ')).data;
+  assert.equal(hit.id, now);
+  assert.equal((await s.call('GET', `/api/contests/${now}`, { headers: { 'x-viewer-token': hit.token } })).status, 200);
+  assert.equal((await s.call('GET', `/api/contests/${old}`, { headers: { 'x-viewer-token': hit.token } })).status, 401, 'gilt nur für einen Wettbewerb');
+  await s.call('PUT', `/api/contests/${now}`, { ...o, body: { status: 'finished' } });
+  assert.equal((await open('adler1')).data.id, old, 'der laufende gewinnt');
+  for (const c of ['', 'falsch', null]) assert.equal((await open(c)).status, 401);
+  assert.ok((await s.call('GET', '/api/contests')).data.some(c => c.hasViewerPassword), 'geschützte bleiben in der Liste');
+});
+
+test('Beamer-Link: zeigt alles Nötige, kann nichts ändern', async () => {
+  const s = await ready(), c = await contest(s, { settings: { rounds: 1, tensionMode: true }, viewerPassword: 'code1' });
+  const { key } = (await s.call('POST', c.url + '/link/beamer', { token: s.anna })).data;
+  assert.equal((await s.call('POST', c.url + '/join/helper', { body: { key, name: 'X' } })).status, 401, 'kein Helferlink');
+  const b = (await s.call('POST', c.url + '/join/beamer', { body: { key } })).data, t = { token: b.token };
+  assert.equal(b.role, 'beamer');
+  const seen = (await s.call('GET', c.url, t)).data;
+  assert.deepEqual([seen.access, seen.participants[0].name, seen.veiled], ['beamer', 'Tim Berger', true]);
+  assert.ok(!JSON.stringify(seen).includes(key));
+  assert.equal((await s.call('GET', c.url + '/viewer-password', t)).data.password, 'code1');
+  for (const [m, u] of [['POST', '/entries'], ['PUT', ''], ['GET', '/log'], ['GET', '/export'], ['GET', '/link/beamer']]) {
+    assert.equal((await s.call(m, c.url + u, { ...t, body: m === 'GET' ? undefined : { pilotId: 1, discipline: 'precision', secs: 1, cm: 1 } })).status, 403, m + u);
+  }
+  await s.call('POST', c.url + '/link/beamer', { token: s.anna });
+  assert.equal((await s.call('GET', c.url, t)).status, 401, 'neuer Link beendet alte Zugänge');
+  assert.equal((await s.call('GET', '/api/auth/me', t)).data.loggedIn, false);
 });

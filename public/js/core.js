@@ -3,7 +3,9 @@
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const icon = name => `<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
+const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+// Die Icons liegen einmal in der Seite. Einzeln nachgeladen würden sie bei jeder Aktualisierung flackern.
+fetch('/icons.svg').then(r => r.text()).then(svg => document.body.insertAdjacentHTML('afterbegin', svg)).catch(() => {});
 const iconBtn = (name, label, action, arg, cls = 'quiet') =>
   `<button class="btn only sm ${cls}" data-click="${action}" data-arg="${esc(arg)}" title="${label}" aria-label="${label}">${icon(name)}</button>`;
 const options = (list, current) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(current) ? ' selected' : ''}>${esc(t)}</option>`).join('');
