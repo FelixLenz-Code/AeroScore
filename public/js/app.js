@@ -162,8 +162,9 @@ actions.login = async () => {
     return;
   }
   $('login-pass').value = '';
-  closeDialog('dlg-login');
+  // Erst schließen, wenn die eigene Startseite steht, sonst blitzt die Besucheransicht auf.
   await start();
+  closeDialog('dlg-login');
   sync();
 };
 
